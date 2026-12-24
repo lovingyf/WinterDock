@@ -206,11 +206,14 @@ private struct Segments:NSViewRepresentable {
     }
 }
 
-private struct SceneMenu:NSViewRepresentable {
+struct SceneMenu:NSViewRepresentable {
     let scene:Scene
-    enum Kind:String { case building,terrain,companion,accessory,activity }
+    enum Kind:String { case building,terrain,lead,companion,accessory,activity,rotation }
     let kind:Kind
-    var exclude:Friend?=nil
+    static let allLeads = -1
+    static let sceneAction = -1
+    var lead:Friend?=nil
+    var defaultPartner:Int=Story.noPartner
     @Binding var selection:Int
     @Environment(\.isEnabled) var isEnabled
     final class Handler:NSObject {
@@ -246,8 +249,19 @@ private struct SceneMenu:NSViewRepresentable {
             separate()
         }
         switch kind {
+        case .lead:
+            button.setAccessibilityLabel("配置主角")
+            add("全部主角",Self.allLeads)
+            separate()
+            for f in Friend.selectable {add(f.name,f.rawValue,scene.image(f.icon))}
+        case .rotation:
+            button.setAccessibilityLabel("轮换间隔")
+            add("每 5 分钟",2)
+            add("每 15 分钟",1)
+            add("每 25 分钟",0)
         case .companion:
             button.setAccessibilityLabel("搭档")
+            add("跟随全局",Story.inheritPartner)
             add("无搭档",Story.noPartner)
             add("随机搭档",Story.randomPartner)
             add("随机组数",Story.randomCount)
@@ -255,7 +269,8 @@ private struct SceneMenu:NSViewRepresentable {
             button.menu?.autoenablesItems=false
             for f in Friend.allCases {add(f.name,f.rawValue,scene.image(f.icon))}
         case .activity:
-            button.setAccessibilityLabel("圣诞老人动作")
+            button.setAccessibilityLabel("主角动作")
+            add("跟随场景",Self.sceneAction)
             add("来信与出发",Activity.auto.rawValue);add("在家休息",Activity.read.rawValue)
         case .accessory:
             button.setAccessibilityLabel("配件")
@@ -277,7 +292,21 @@ private struct SceneMenu:NSViewRepresentable {
     func updateNSView(_ button:NSPopUpButton,context:Context){
         context.coordinator.selected=$selection
         if kind == .companion {
-            for entry in button.itemArray where !entry.isSeparatorItem { entry.isEnabled=entry.tag != exclude?.rawValue }
+            let inherited=button.menu?.item(withTag:Story.inheritPartner)
+            inherited?.isHidden=lead==nil
+            let name=Friend(rawValue:defaultPartner)?.name ?? button.menu?.item(withTag:defaultPartner)?.title
+            inherited?.title=defaultPartner==lead?.rawValue ? "默认 · 不配对":"默认 · "+(name ?? "无搭档")
+            inherited?.toolTip="跟随「全部主角」的搭档设置"
+            for entry in button.itemArray where !entry.isSeparatorItem {
+                entry.isEnabled=entry.tag != lead?.rawValue
+                if let friend=Friend(rawValue:entry.tag) {
+                    entry.title=friend.name+(friend==lead ? "（主角）":"")
+                }
+            }
+        } else if kind == .activity {
+            for entry in button.itemArray {
+                entry.isHidden=(entry.tag == Self.sceneAction) != (selection == Self.sceneAction)
+            }
         }
         button.selectItem(withTag:selection)
         button.isEnabled=isEnabled
@@ -496,6 +525,8 @@ struct Controls:View {
     enum Detail { case none, scenery, alignment, journal, storyOptions, smart }
     @State var detail:Detail = .none
     @State private var highlight:Show?
+    // Follow the on-stage lead until the user explicitly chooses whom to edit.
+    @State private var editedLead:Int?
     @State private var copiedVersion=false
     func icon(_ name:String,_ text:String,_ action:@escaping ()->Void)->some View {
         Button(action:action) {
@@ -547,6 +578,7 @@ struct Controls:View {
                             icon("pin.slash", "取消常驻，回到日常") {s.toggleResidence(resident);change()}
                         } else if s.show == .home {
                             icon("arrow.triangle.2.circlepath", "换一位伙伴") {
+                                editedLead=nil
                                 s.choose(); s.shown = true; s.fade = 1; s.visit = 1; change()
                             }
                         } else {
@@ -576,6 +608,7 @@ struct Controls:View {
     private var choosingOne:Bool {s.opts.pinned != nil}
 
     private func showHero(_ friend:Friend) {
+        editedLead=nil
         if s.show != .home {start(.home)}
         s.selectHero(friend)
         change()
@@ -616,50 +649,48 @@ struct Controls:View {
         HStack(spacing:10) {
             Text("主角").font(.system(size:14,weight:.semibold))
             Segments(title:"主角选择",labels:["固定一位","轮流出场"],selection:Binding(
-                get:{choosingOne ? 0:1},set:{s.setPinned($0==0);change()}))
+                get:{choosingOne ? 0:1},set:{editedLead=nil;s.setPinned($0==0);change()}))
         }.frame(height:29)
     }
 
-    private var partners:some View {
-        VStack(spacing:0) {
-            companionRow
-            Divider()
-            HStack {
-                Text("主角动作")
-                Spacer()
-                if s.hero == .santa && s.live {
-                    SceneMenu(scene:scene,kind:.activity,selection:Binding(
-                        get:{s.opts.scenery.activity == .read ? Activity.read.rawValue:Activity.auto.rawValue},
-                        set:{value in if let action=Activity(rawValue:value) {s.setSantaActivity(action);change()}}))
-                        .frame(width:135).help("重新播放来信与出发，或让圣诞老人在家休息")
-                } else {
-                    Text("跟随场景").foregroundStyle(.secondary)
-                        .padding(.leading,12).frame(width:135,alignment:.leading)
-                }
-            }.frame(height:28)
-        }.padding(.horizontal,11).panelCard(11)
+    private func castField(_ label:String,_ menu:SceneMenu,enabled:Bool=true,help:String)->some View {
+        HStack(spacing:6) {
+            Text(label).frame(width:28,alignment:.leading)
+            menu.disabled(!enabled).frame(maxWidth:.infinity).help(help)
+        }.frame(maxWidth:.infinity)
     }
 
-    private var companionRow:some View {
-        HStack(spacing:6) {
-            Text("搭档")
-            Spacer(minLength:0)
-            SceneMenu(scene:scene,kind:.companion,exclude:s.hero,selection:$s.partnerSelection)
-                .frame(width:135).help("指定同行的搭档，或让小镇随机安排")
-            if !choosingOne {
-                Divider().frame(height:16).padding(.horizontal,3)
-                if s.opts.rotates {
-                    Picker("轮换间隔",selection:$s.opts.mood) {
-                        Text("每 5 分钟").tag(2)
-                        Text("每 15 分钟").tag(1)
-                        Text("每 25 分钟").tag(0)
-                    }.labelsHidden().frame(width:114).help("轮换间隔")
-                } else {
-                    Text("再选一位开始轮换").font(.system(size:11)).foregroundStyle(.secondary)
-                        .frame(width:114)
-                }
-            }
-        }.frame(height:32)
+    private var partners:some View {
+        let lead=Friend(rawValue:editedLead ?? s.hero.rawValue)
+        let canAct=lead == .santa && (s.hero != .santa || s.live)
+        let activity:Binding<Int> = Binding(get:{
+            guard lead == .santa else {return SceneMenu.sceneAction}
+            return s.opts.scenery.activity == .read ? Activity.read.rawValue:Activity.auto.rawValue
+        },set:{value in
+            if let action=Activity(rawValue:value) {s.setSantaActivity(action);change()}
+        })
+        let partner:Binding<Int> = Binding(get:{
+            lead.map {s.opts.partnerChoice(for:$0)} ?? s.opts.defaultPartner
+        },set:{s.setPartner($0,for:lead)})
+        return VStack(spacing:0) {
+            HStack(spacing:9) {
+                castField("主角",SceneMenu(scene:scene,kind:.lead,selection:Binding(
+                    get:{editedLead ?? s.hero.rawValue},set:{editedLead=$0})),
+                    help:"选择要配置的主角，不切换当前场景。「全部主角」设置默认搭档")
+                Divider().frame(height:16)
+                castField("搭档",SceneMenu(scene:scene,kind:.companion,lead:lead,
+                    defaultPartner:s.opts.defaultPartner,selection:partner),
+                    help:lead == nil ? "为没有单独配置的主角设置默认搭档":"只设置这位主角的搭档，选「默认」可跟随全局")
+            }.frame(height:31)
+            Divider()
+            HStack(spacing:9) {
+                castField("动作",SceneMenu(scene:scene,kind:.activity,selection:activity),
+                    enabled:canAct,help:canAct ? "设置圣诞老人出场时的动作":"动作跟随场景")
+                Divider().frame(height:16)
+                castField("轮换",SceneMenu(scene:scene,kind:.rotation,selection:$s.opts.mood),
+                    enabled:s.opts.rotates,help:s.opts.rotates ? "所有主角共用的轮换间隔":"选择「轮流出场」并保留至少两位可轮换的主角")
+            }.frame(height:31)
+        }.padding(.horizontal,10).panelCard(11)
     }
 
     private func previewStory(_ id:Secret) {

@@ -902,17 +902,24 @@ struct Calibration {
         func select(_ index:Int) {
             guard index<heroes.count else {
                 print("PASS: stable daily controls across eight heroes and return to Santa")
-                done()
+                checkLeadEditor(host,done:done)
                 return
             }
             let hero=heroes[index]
             s.selectHero(hero)
             DispatchQueue.main.asyncAfter(deadline:.now()+0.12) { [self] in
                 host.layoutSubtreeIfNeeded()
-                let menus=sceneMenus(in:host)
-                guard s.hero==hero, let companion=menus.first(where:{$0.identifier?.rawValue=="companion"}),
-                      menus.contains(where:{$0.identifier?.rawValue=="activity"}) == (hero == .santa) else {exit(11)}
-                let controls:[NSView]=segments(in:host) + [companion]
+                let names=["lead","companion","activity","rotation"]
+                let menus=checkedMenus(host,names)
+                guard s.hero==hero, menus["lead"]!.selectedTag()==hero.rawValue,
+                      menus["activity"]!.isEnabled == (hero == .santa),
+                      menus["rotation"]!.isEnabled == s.opts.rotates,
+                      menus["companion"]!.menu?.item(withTag:hero.rawValue)?.isEnabled==false else {exit(11)}
+                let boxes=names.map {menus[$0]!.convert(menus[$0]!.bounds,to:host)}
+                precondition(boxes[0].minX==boxes[2].minX && boxes[1].minX==boxes[3].minX &&
+                             boxes[0].midY==boxes[1].midY && boxes[2].midY==boxes[3].midY &&
+                             boxes.allSatisfy{$0.size==boxes[0].size && $0.width>=116})
+                let controls:[NSView]=segments(in:host) + names.map{menus[$0]!}
                 let frames=[host.bounds] + controls.map{$0.convert($0.bounds,to:host)}
                 if let baseline,frames != baseline {
                     print("FAIL: hero switch moved daily controls",hero.name,baseline,frames)
@@ -923,6 +930,30 @@ struct Calibration {
             }
         }
         select(0)
+    }
+    private func checkLeadEditor(_ host:NSView,done:@escaping ()->Void) {
+        let menus=checkedMenus(host,["lead","companion","activity","rotation"])
+        let lead=menus["lead"]!,partner=menus["companion"]!
+        pick(lead,SceneMenu.allLeads)
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.12) { [self] in
+            precondition(partner.menu?.item(withTag:Story.inheritPartner)?.isHidden==true)
+            pick(partner,Story.randomPartner)
+            pick(lead,Friend.rabbit.rawValue)
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.12) { [self] in
+                precondition(partner.selectedTag()==Story.inheritPartner && !menus["activity"]!.isEnabled)
+                precondition(partner.menu?.item(withTag:Friend.rabbit.rawValue)?.isEnabled==false)
+                precondition(partner.menu?.item(withTag:Friend.santa.rawValue)?.isEnabled==true)
+                pick(partner,Friend.santa.rawValue)
+                precondition(s.opts.effectivePartner(for:.rabbit)==Friend.santa.rawValue)
+                precondition(s.hero == .santa && s.second == .robin)
+                pick(partner,Story.inheritPartner)
+                precondition(s.opts.effectivePartner(for:.rabbit)==Story.randomPartner)
+                s.setPartner(Story.noPartner,for:nil)
+                pick(lead,Friend.santa.rawValue)
+                print("PASS: editing global and individual partners without changing the current cast")
+                done()
+            }
+        }
     }
     private func checkCustomScenery(_ host:NSView,dark:Bool) {
         let menus=checkedMenus(host,["building","accessory","terrain"])
@@ -983,7 +1014,7 @@ struct Calibration {
                 }
                 switch tab {
                 case 0:
-                    let menus=checkedMenus(host,["companion","activity"])
+                    let menus=checkedMenus(host,["lead","companion","activity","rotation"])
                     let partner=menus["companion"]!
                     precondition(partner.menu?.item(withTag:Friend.santa.rawValue)?.isEnabled==false)
                     pick(partner,Friend.robin.rawValue)

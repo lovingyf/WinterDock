@@ -5,6 +5,7 @@ import ImageIO
 extension Checks {
     static func panelSettings() {
         sceneSwitches()
+        partnerRules()
         let legacy = #"{"size":42,"width":1.1,"inset":3,"offset":0,"snow":1,"frequency":1,"mood":1,"count":1,"roster":[0,1],"trim":false,"audio":false,"offers":false,"landscape":{"surface":2,"time":0,"lighting":0,"roaming":true,"landmarks":true,"calibratedSpan":823,"partner":7}}"#
         var prefs=try! JSONDecoder().decode(Preferences.self,from:Data(legacy.utf8))
         prefs.migrateLandscape()
@@ -32,21 +33,21 @@ extension Checks {
         precondition(s.opts.pinned==nil && s.opts.rotates && s.opts.rotation==15*60)
         precondition(s.opts.roster==Friend.selectable && s.opts.candidates==Friend.selectable)
         s.selectHero(.express)
-        s.partnerSelection=Friend.robin.rawValue
+        s.setPartner(Friend.robin.rawValue,for:nil)
         precondition(s.second == .robin && s.duet == .postalTrain)
-        s.partnerSelection=Friend.express.rawValue
+        s.setPartner(Friend.express.rawValue,for:.express)
         precondition(s.second == .robin)
-        s.partnerSelection=Story.randomCount
+        s.setPartner(Story.randomCount,for:nil)
         precondition(s.opts.count==2 && s.opts.scenery.partner==nil)
-        s.partnerSelection=Story.randomPartner
+        s.setPartner(Story.randomPartner,for:nil)
         precondition(s.second != nil && s.second != s.hero && s.opts.count==1)
-        s.partnerSelection=Story.noPartner
+        s.setPartner(Story.noPartner,for:nil)
         precondition(s.second==nil)
         s.opts.roster=[.kitten,.express]
         let roster=s.opts.roster
         s.setPinned(true)
         s.selectHero(.santa)
-        s.partnerSelection=Friend.robin.rawValue
+        s.setPartner(Friend.robin.rawValue,for:nil)
         s.opts.scenery.calibratedSpan=822
         s.opts.scenery.surface=Terrain.ice.rawValue
         s.opts.scenery.building = .fire
@@ -82,6 +83,51 @@ extension Checks {
         print("PASS: daily cast, fixed and random partners, rotation, Santa actions and scoped reset")
         pinnedShows(s)
         residentFrames()
+    }
+
+    private static func partnerRules() {
+        let s=Story()
+        s.changed={ [weak s] old in s?.optionsChanged(old) }
+        s.allowAuto=false
+        s.setPartner(Story.randomPartner,for:nil)
+        s.selectHero(.penguin)
+        s.setPartner(Friend.rabbit.rawValue,for:.penguin)
+        precondition(s.second == .rabbit && s.opts.candidates==Friend.selectable)
+        s.advance(6,pointer:.zero,top:200)
+        let ledger=s.habitat,visit=s.visit,journey=s.journey
+        s.setPartner(Friend.kitten.rawValue,for:.rabbit)
+        s.setPartner(Friend.rabbit.rawValue,for:.rabbit)
+        s.setPartner(Story.noPartner,for:.express)
+        s.setPartner(Friend.robin.rawValue,for:nil)
+        s.setSantaActivity(.read)
+        precondition(s.hero == .penguin && s.second == .rabbit && s.habitat==ledger &&
+                     s.visit==visit && s.journey==journey)
+        let restored=Story(try! JSONDecoder().decode(Preferences.self,from:JSONEncoder().encode(s.opts)))
+        precondition(restored.opts==s.opts)
+        restored.selectHero(.santa)
+        precondition(restored.second == .robin && restored.habitatFrame(.santa).phase==nil)
+        s.deck=[.express,.rabbit]
+        for (lead,partner) in [(Friend.rabbit,Friend.kitten),(.express,nil)] as [(Friend,Friend?)] {
+            s.visit=s.opts.rotation-0.1
+            s.advance(0.15,pointer:.zero,top:200)
+            precondition(s.hero==lead && s.second==partner)
+        }
+        s.setPartner(Story.inheritPartner,for:.express)
+        precondition(s.second == .robin && s.opts.partnerChoice(for:.express)==Story.inheritPartner)
+        s.opts.roster=[.rabbit,.express]
+        s.setPartner(Friend.rabbit.rawValue,for:nil)
+        precondition(s.opts.rotates && s.second == .rabbit)
+        s.selectHero(.rabbit)
+        precondition(s.second == .kitten && s.opts.scenery.partner == .rabbit)
+        s.setPartner(Story.inheritPartner,for:.rabbit)
+        precondition(s.hero == .express && s.second == .rabbit && !s.opts.rotates)
+        s.setPartner(Story.randomPartner,for:.rabbit)
+        precondition(s.opts.rotates)
+        s.selectHero(.rabbit)
+        precondition(s.second == .express)
+        s.setPartner(Story.randomCount,for:.rabbit)
+        for _ in 0..<20 {s.pair();precondition(s.second==nil || s.second == .express)}
+        print("PASS: per-lead partners, inheritance, off-stage edits, rotation and persistence")
     }
 
     private static func sceneSwitches() {
@@ -122,12 +168,12 @@ extension Checks {
             }
         }
         s.selectHero(.santa);tick(9)
-        s.partnerSelection=Friend.kitten.rawValue
+        s.setPartner(Friend.kitten.rawValue,for:nil)
         checkStart(.santa);checkStart(.kitten)
         tick(3)
         s.opts.size=42;s.opts.scenery.lighting=1
         checkStart(.santa,3);checkStart(.kitten,3)
-        s.partnerSelection=Story.noPartner
+        s.setPartner(Story.noPartner,for:nil)
         checkStart(.santa)
         s.opts.roster=[.santa,.deer]
         tick(5)

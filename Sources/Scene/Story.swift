@@ -131,6 +131,24 @@ struct Preferences:Codable,Equatable {
     // Start with all available leads rotating every 15 minutes. Pinning keeps this list.
     var pinned:Friend? = nil
     var roster=Friend.selectable
+    // The original count and landscape.partner remain the shared default.
+    // Missing keys inherit it, including for settings saved before 0.26.
+    var partnerOverrides:[String:Int]?
+    var defaultPartner:Int {
+        if count==0 {return Story.noPartner}
+        if count==2 {return Story.randomCount}
+        return scenery.partner?.rawValue ?? Story.randomPartner
+    }
+    func partnerChoice(for lead:Friend)->Int {
+        partnerOverrides?[String(lead.rawValue)] ?? Story.inheritPartner
+    }
+    func effectivePartner(for lead:Friend)->Int {
+        let choice=partnerChoice(for:lead)
+        return choice == Story.inheritPartner ? defaultPartner:choice
+    }
+    func reservedAsPartner(_ friend:Friend)->Bool {
+        effectivePartner(for:friend)==friend.rawValue
+    }
     var mood=1
     var trim=true, audio=false, offers=false
     // Missing in 0.2 and 0.3 settings. Keep the stored roster and alignment intact.
@@ -170,12 +188,12 @@ struct Preferences:Codable,Equatable {
     }
     var candidates:[Friend] {
         let pool=roster.filter { $0 != .robin }
-        let available=pool.filter{count != 1 || $0 != scenery.partner}
+        let available=pool.filter{!reservedAsPartner($0)}
         return available.isEmpty ? (pool.isEmpty ? [.santa]:pool):available
     }
     var rotates:Bool {
         guard pinned==nil && roster.count>1 else {return false}
-        if count==1,let partner=scenery.partner,roster.count==2 {return !roster.contains(partner)}
+        if roster.count==2 {return !roster.contains(where:reservedAsPartner)}
         return true
     }
     var selected:Friend?
@@ -337,11 +355,12 @@ final class Story:ObservableObject {
     }
     func schedule(){wait=opts.delay*Double.random(in:0.8...1.2)}
     func pair() {
-        if opts.count==1,let fixed=opts.scenery.partner {
+        let choice=opts.effectivePartner(for:hero)
+        if let fixed=Friend(rawValue:choice) {
             second=fixed == hero ? nil:fixed
             return
         }
-        let two=opts.count==1 || (opts.count==2 && Bool.random())
+        let two=choice == Self.randomPartner || (choice == Self.randomCount && Bool.random())
         let pool=opts.pinned == nil && opts.roster.count>1 ? opts.roster:Friend.allCases
         second=two ? pool.filter{$0 != hero}.randomElement():nil
     }
@@ -351,6 +370,7 @@ final class Story:ObservableObject {
         companionClock=0
         responseCooldown=0;tapPoint=nil;tapAge=1
         for f in townCast {habitat.rewindScene(f)}
+        if hero == .santa && opts.scenery.activity == .read {resetSantaActivity(.read)}
         flushHabitat()
     }
     private func updatePartner() {
@@ -365,7 +385,7 @@ final class Story:ObservableObject {
         activities.cancel()
         let oldHero=hero,oldPartner=second
         if friend == nil && opts.pinned != nil {
-            let others=Friend.selectable.filter{ $0 != hero && $0 != opts.scenery.partner }
+            let others=Friend.selectable.filter{ $0 != hero && !opts.reservedAsPartner($0) }
             if let next=others.randomElement() {selectHero(next)}
             return
         }
@@ -390,36 +410,45 @@ final class Story:ObservableObject {
         p.resident=nil
         if p.pinned != nil {p.pinned=friend}
         else if !p.roster.contains(friend) {p.roster.append(friend)}
-        if p.scenery.partner==friend {p.scenery.partner=hero}
+        if p.reservedAsPartner(friend) {p.scenery.partner=hero}
         p.selected=friend
         opts=p
         choose(friend,leavingResidence:leavingResidence); shown=true; fade=1; visit=1
     }
     // Nonnegative menu tags use the stored Friend IDs.
-    static let noPartner = -2, randomPartner = -1, randomCount = -3
-    var partnerSelection: Int {
-        get {
-            if opts.count == 0 {return Self.noPartner}
-            if opts.count == 2 {return Self.randomCount}
-            return opts.scenery.partner?.rawValue ?? Self.randomPartner
+    static let noPartner = -2, randomPartner = -1, randomCount = -3, inheritPartner = -4
+    func setPartner(_ choice:Int, for lead:Friend?) {
+        let fixed=Friend(rawValue:choice)
+        guard fixed != nil || [Self.noPartner,Self.randomPartner,Self.randomCount,Self.inheritPartner].contains(choice) else {return}
+        var prefs=opts
+        if let lead {
+            guard lead != .robin, fixed != lead else {return}
+            var rules=prefs.partnerOverrides ?? [:]
+            rules[String(lead.rawValue)]=choice == Self.inheritPartner ? nil:choice
+            prefs.partnerOverrides=rules.isEmpty ? nil:rules
+        } else {
+            guard choice != Self.inheritPartner else {return}
+            prefs.count=choice == Self.noPartner ? 0:(choice == Self.randomCount ? 2:1)
+            prefs.scenery.partner=fixed
         }
-        set {
-            let partner=Friend(rawValue:newValue)
-            guard partner != hero, partner != nil || [Self.noPartner,Self.randomPartner,Self.randomCount].contains(newValue) else {return}
-            var prefs=opts
-            prefs.count=newValue == Self.noPartner ? 0:(newValue == Self.randomCount ? 2:1)
-            prefs.scenery.partner=partner
-            prefs.selected=hero
-            opts=prefs
-        }
+        opts=prefs
     }
 
-    func setSantaActivity(_ action:Activity) {
-        guard hero == .santa,live,action == .read || action == .auto else {return}
+    private func resetSantaActivity(_ action:Activity) {
         let key=String(Friend.santa.rawValue)
         habitat.times[key]=action == .read ? 70:0
         habitat.lives[key]=nil
         habitat.entries[key]=nil
+    }
+
+    func setSantaActivity(_ action:Activity) {
+        guard action == .read || action == .auto else {return}
+        if hero != .santa {
+            opts.scenery.activity=action
+            return
+        }
+        guard live else {return}
+        resetSantaActivity(action)
         response=nil
         pendingResponse=nil
         opts.scenery.activity=action
@@ -441,7 +470,7 @@ final class Story:ObservableObject {
         guard single != (opts.pinned != nil) else {return}
         var p=opts
         p.pinned=single ? hero:nil
-        if !single && p.count==1 && p.roster.count==1 && p.scenery.partner==p.roster.first {
+        if !single && p.roster.count==1 && p.reservedAsPartner(p.roster[0]) {
             p.scenery.partner=hero
         }
         p.selected=single || p.candidates.contains(hero) ? hero:p.candidates.first
@@ -455,7 +484,7 @@ final class Story:ObservableObject {
         if p.roster.contains(member) {
             guard p.roster.count>1 else {return}
             p.roster.removeAll{$0==member}
-            if p.count==1 && p.roster.count==1 && p.scenery.partner==p.roster.first {
+            if p.roster.count==1 && p.reservedAsPartner(p.roster[0]) {
                 p.scenery.partner=member
             }
         } else {p.roster.append(member)}
@@ -469,16 +498,28 @@ final class Story:ObservableObject {
             adjusted.smartOpacity=opts.smartOpacity
             if adjusted==opts {return}
         }
+        let previous=old.effectivePartner(for:hero),current=opts.effectivePartner(for:hero)
+        let candidatesChanged=old.candidates != opts.candidates
+        if candidatesChanged {deck=[]}
+        if old.mood != opts.mood || old.rotates != opts.rotates {visit=1}
+
+        // Editing another lead must not cancel a story or redraw a random partner.
+        var unchanged=old
+        unchanged.partnerOverrides=opts.partnerOverrides
+        unchanged.count=opts.count
+        unchanged.scenery.partner=opts.scenery.partner
+        if hero != .santa {unchanged.scenery.activity=opts.scenery.activity}
+        if unchanged==opts && previous==current {return}
+
         activities.cancel()
         if old.frequency != opts.frequency { schedule() }
-        if old.roster != opts.roster {
-            deck=[]
-            if opts.pinned == nil && !opts.candidates.contains(hero) {choose(first);visit=1;fade=1}
-            else if let second, opts.scenery.partner==nil && !opts.roster.contains(second) {updatePartner()}
-        }
-        if old.mood != opts.mood || old.rotates != opts.rotates {visit=1}
-        if old.count != opts.count || old.scenery.partner != opts.scenery.partner {
-            deck=[];updatePartner()
+        if candidatesChanged && opts.pinned == nil && !opts.candidates.contains(hero) {
+            choose(first);visit=1;fade=1
+        } else if previous != current {
+            updatePartner()
+        } else if old.roster != opts.roster,let second,
+                  Friend(rawValue:current)==nil && !opts.roster.contains(second) {
+            updatePartner()
         }
         if old.scenery.local != opts.scenery.local && onStage == .home {
             if opts.scenery.local {companionClock=0}
