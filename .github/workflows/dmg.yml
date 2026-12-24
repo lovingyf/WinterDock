@@ -16,7 +16,8 @@ jobs:
       github.event.deleted != true &&
       (github.ref == 'refs/heads/main' ||
        (github.event_name == 'push' && github.ref_type == 'tag'))
-    runs-on: macos-26
+    # Limit the optional override to GitHub's standard macOS 26 runners.
+    runs-on: ${{ vars.WINTERDOCK_RUNNER == 'macos-26' && 'macos-26' || 'macos-26-intel' }}
     timeout-minutes: 40
     outputs:
       release: ${{ steps.source.outputs.release }}

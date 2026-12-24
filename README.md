@@ -53,7 +53,7 @@ open build/WinterDock.app
 
 ### GitHub 自动打包
 
-推送或手动构建 `main` 会在 [Actions](https://github.com/lovingyf/WinterDock/actions/workflows/dmg.yml) 生成保留 14 天的 DMG。正式发布前，先确认主线构建成功，再按[发布步骤](docs/MAINTENANCE.md#发布步骤)推送版本标签。工作流发布后会核对 GitHub 上的安装包名称、上传状态和 SHA-256。
+推送或手动构建 `main` 会在 [Actions](https://github.com/lovingyf/WinterDock/actions/workflows/dmg.yml) 生成保留 14 天的 DMG。默认使用 macOS 26 Intel 构建机，同时编译和校验 Apple 芯片与 Intel 两种架构。正式发布前，先确认主线构建成功，再按[发布步骤](docs/MAINTENANCE.md#发布步骤)推送版本标签。工作流发布后会核对 GitHub 上的安装包名称、上传状态和 SHA-256。
 
 ## 许可
 

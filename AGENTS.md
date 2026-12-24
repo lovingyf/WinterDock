@@ -17,6 +17,7 @@
 ## GitHub 自动打包与发布
 
 - 只允许 `main` 分支出包。推送到 `main` 或手动选择 `main` 运行 [工作流](.github/workflows/dmg.yml) 时执行 `bash package.sh`。推送标签时必须先验证目标提交在 `origin/main` 历史中。不得为其他分支或未合并的标签出包。
+- 默认在 `macos-26-intel` 上构建。若该机型排队超时，可以将仓库 Actions 变量 `WINTERDOCK_RUNNER` 设为 `macos-26`，切换至 Apple 芯片构建机。两种机型均须通过双架构校验。
 - 推送或手动构建 `main` 时，DMG 存为 Actions 产物，保留 14 天。指向 `main` 历史的其他标签也可生成 Actions 产物。
 - 正式发布使用与被标记提交的 `Resources/Info.plist` 一致的 `vX.Y.Z` 标签。先确认主分支构建成功，再按 [README](README.md#github-自动打包) 推送新标签。通过回归测试、双架构构建和 DMG 校验后，工作流自动发布 Release 并附上 DMG。发布任务再次核对标签提交和产物的 SHA-256，并在发布后核对 GitHub 上的安装包名称、上传状态和 SHA-256。
 - 交付时附运行或 Release 链接、提交和校验信息。修改触发条件、打包、发布步骤或保留期时，同步更新 README 和本文件。
