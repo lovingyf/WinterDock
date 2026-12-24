@@ -87,7 +87,7 @@ verify_dmg() {
     swift -module-cache-path build/modulecache packaging/FinderGuide.swift "$scratch" --verify
     hdiutil detach -quiet "$mount"
     mounted=0
-    echo "已核验 $version ($build) 的双架构应用、签名完整性、访达布局和应用程序链接。"
+    echo "已核验 $version ($build) 的双架构应用、签名完整性、访达布局、应用程序链接和启动快捷方式。"
 }
 
 create_dmg() {
@@ -116,6 +116,7 @@ else
     bash build.sh "$payload/WinterDock.app" --universal
     if (( native )); then python3 Tests/NativeCheck.py "$payload/WinterDock.app"; fi
     ln -s /Applications "$payload/Applications"
+    ln -s /Applications/WinterDock.app "$payload/打开小镇"
     image="$scratch/WinterDock.dmg"
     create_dmg
     verify_dmg "$image"

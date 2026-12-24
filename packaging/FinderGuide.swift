@@ -1,7 +1,8 @@
 // swift packaging/FinderGuide.swift <output directory>
-// Keep the app and Applications live Finder icons. Only draw instructions here.
+// Finder draws all three icons. Only draw the instructions here.
 import AppKit
 
+let width = 640, height = 476
 let target = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 if CommandLine.arguments.count == 3 && CommandLine.arguments[2] == "--verify" {
     let bookmark = try Data(contentsOf: target.appendingPathComponent("guide.bookmark"))
@@ -10,7 +11,7 @@ if CommandLine.arguments.count == 3 && CommandLine.arguments[2] == "--verify" {
                            relativeTo: nil, bookmarkDataIsStale: &stale)
     let image = target.appendingPathComponent("volume/.background/guide.tiff")
     guard resolved.resolvingSymlinksInPath().path == image.resolvingSymlinksInPath().path,
-          let artwork = NSImage(contentsOf: resolved), artwork.size == NSSize(width: 640, height: 424),
+          let artwork = NSImage(contentsOf: resolved), artwork.size == NSSize(width: width, height: height),
           Set(artwork.representations.map(\.pixelsWide)) == [640, 1280] else {
         print("访达背景文件或尺寸不正确")
         exit(1)
@@ -21,7 +22,6 @@ if CommandLine.arguments.count == 3 && CommandLine.arguments[2] == "--verify" {
 let sheet = NSImage(contentsOfFile: "Resources/Art/Visitors.png")!.cgImage(forProposedRect: nil, context: nil, hints: nil)!
 let tree = NSImage(cgImage: sheet.cropping(to: CGRect(x: 941, y: 937, width: 301, height: 306))!,
                    size: NSSize(width: 82, height: 83))
-let width = 640, height = 424
 func rgb(_ tint: Int) -> NSColor {
     NSColor(srgbRed: CGFloat(tint >> 16) / 255, green: CGFloat((tint >> 8) & 255) / 255,
             blue: CGFloat(tint & 255) / 255, alpha: 1)
@@ -88,20 +88,23 @@ func draw() {
     glint(286, 94, 6, 0xe9ad3f)
     glint(302, 87, 3.5, 0xe9ad3f)
     glint(349, 144, 4.5, 0x81bda9)
-    step(1, 222, [("将 ",0),("WinterDock",ink),(" 拖进右侧的",0),("「应用程序」",pine),("文件夹。",0)])
-    step(2, 256, [("打开",0),("「应用程序」",pine),("，双击 ",0),("WinterDock",ink),("。",0)])
+    // Keep the right column clear for the installed-app shortcut at (495,249).
+    step(1, 233, [("将 ",0),("WinterDock",ink),(" 拖进右上方的",0),("「应用程序」",pine),("。",0)])
+    rgb(0xdcebe5).setFill()
+    NSRect(x: 65, y: 258, width: 302, height: 0.75).fill()
+    step(2, 283, [("复制完成后，双击右侧的",0),("「打开小镇」",pine),("。",0)])
 
     rgb(0xf0f7f4).setFill()
-    NSRect(x: 0, y: 288, width: width, height: height-288).fill()
-    label("若提示「无法验证」", 31, 316, 15, .semibold, pine)
-    label("确认来源可信后再继续", 178, 316, 12, .regular, 0x527268)
-    step(3, 353, [("关闭提示，打开 ",0),("系统设置  ›  隐私与安全性", pine),("。",0)])
-    step(4, 388, [("在",0),("「安全性」",ink),("中找到 WinterDock，点",0),("「仍要打开」",0x065bb6),
+    NSRect(x: 0, y: 340, width: width, height: height-340).fill()
+    label("若提示「无法验证」", 31, 368, 15, .semibold, pine)
+    label("确认来源可信后再继续", 178, 368, 12, .regular, 0x527268)
+    step(3, 405, [("关闭提示，打开 ",0),("系统设置  ›  隐私与安全性", pine),("。",0)])
+    step(4, 440, [("在",0),("「安全性」",ink),("中找到 WinterDock，点",0),("「仍要打开」",0x065bb6),
                   ("，再点",0),("「打开」",ink),("。",0)])
-    tree.draw(in: NSRect(x: 536, y: 311, width: 78, height: 79), from: .zero, operation: .sourceOver,
+    tree.draw(in: NSRect(x: 536, y: 363, width: 78, height: 79), from: .zero, operation: .sourceOver,
               fraction: 1, respectFlipped: true, hints: nil)
-    glint(531, 336, 5, 0xe7ac44)
-    glint(612, 319, 4, 0xe7ac44)
+    glint(531, 388, 5, 0xe7ac44)
+    glint(612, 371, 4, 0xe7ac44)
 }
 
 for scale in [1, 2] {

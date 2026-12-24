@@ -1,4 +1,4 @@
-# 冬日小镇 WinterDock 0.25.0
+# 冬日小镇 WinterDock 0.27.0
 
 WinterDock 是一款 macOS 菜单栏应用，在 Dock 上沿铺一条雪道。企鹅在冰面钓鱼，小熊开着列车送礼物，橘猫有时会搭个便车。
 
@@ -16,11 +16,15 @@ WinterDock 是一款 macOS 菜单栏应用，在 Dock 上沿铺一条雪道。�
 
 ## 安装
 
-1. 从仓库的 **Releases** 下载 DMG。若尚无正式版，可到 **Actions → WinterDock DMG**，打开最近一次成功的构建，在 **Artifacts** 下载。
-2. 打开 DMG，把 WinterDock 拖到「应用程序」，然后从那里启动。
+1. 从 [GitHub Releases](https://github.com/lovingyf/WinterDock/releases) 下载 DMG。若尚无正式版，可在 [GitHub Actions](https://github.com/lovingyf/WinterDock/actions/workflows/dmg.yml) 打开最近一次成功的主线构建，在 **Artifacts** 下载。
+2. 打开 DMG，把左侧的 WinterDock 拖到右上方的「应用程序」。等复制完成后，双击安装盘里的「打开小镇」。
 3. 点击菜单栏的雪花，打开小镇面板。建议将 Dock 固定在屏幕底部并关闭自动隐藏。
 
 安装包使用临时签名，未经 Apple 公证。若系统提示无法验证开发者，请先核对下载来源和 SHA-256，再按 [Apple 指引](https://support.apple.com/zh-cn/102445)操作。若提示文件已损坏或会损害电脑，请停止安装。
+
+安装盘里的「打开小镇」指向 `/Applications/WinterDock.app`。如果改了名称或安装位置，请从实际位置启动。
+
+在「关于」中点「下载最新版」可查看最新正式版，右键点它可查看测试构建。点「GitHub」打开项目主页。
 
 ## 第一次互动
 
@@ -53,4 +57,4 @@ open build/WinterDock.app
 
 ## 许可
 
-代码、文档和项目有权授权的自有素材采用 [MIT 许可证](LICENSE)。美术制作使用了 AI 图像生成工具。演示中的系统界面和第三方标识不在授权范围内。
+作者 [lovingyf](https://github.com/lovingyf)。代码、文档和项目有权授权的自有素材采用 [MIT 许可证](LICENSE)。美术制作使用了 AI 图像生成工具。演示中的系统界面和第三方标识不在授权范围内。

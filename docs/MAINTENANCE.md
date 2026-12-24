@@ -40,7 +40,11 @@ build/demo --opening | ffmpeg -f rawvideo -pixel_format bgra -video_size 1942x81
 
 成品为 `outputs/WinterDock-<版本号>.dmg`，卷名为 `WinterDock <版本号>`。脚本检查双架构、签名、访达布局和应用程序链接。交付时记录提交、版本、构建号、SHA-256 和验证结果，并注明临时签名、未经 Apple 公证。DMG 不提交到 Git。
 
-安装盘只显示应用和指向 `/Applications` 的链接。维护 [FinderGuide.swift](../packaging/FinderGuide.swift) 和 [finder_layout.py](../packaging/finder_layout.py) 后，打开成品确认箭头指向右侧「应用程序」，四步说明完整可见。指引直接放在背景中，不附 PDF。
+安装盘只显示 WinterDock.app、「应用程序」和「打开小镇」。后两者分别链接到 `/Applications` 和 `/Applications/WinterDock.app`。先复制再启动，避免打开旧版本。构建机无需预装应用。维护 [FinderGuide.swift](../packaging/FinderGuide.swift) 和 [finder_layout.py](../packaging/finder_layout.py) 后，打开成品确认箭头指向右侧「应用程序」，「打开小镇」在其下方，四步说明完整可见。指引直接放在背景中，不附 PDF。
+
+## GitHub 下载入口
+
+「关于」中的地址统一由 [AppIdentity](../Sources/App/Controls.swift) 定义。项目主页、最新正式版和测试构建分别使用仓库根地址、`/releases/latest` 和 `/actions/workflows/dmg.yml`。首个正式版发布前，右键点「下载最新版」可查看 Actions。私有仓库需要在浏览器中登录有权限的 GitHub 账号。仓库迁移时同步更新应用和 README 的地址。
 
 ## 发布步骤
 

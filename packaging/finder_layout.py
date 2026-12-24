@@ -13,9 +13,10 @@ from mac_alias import (Alias, Bookmark, Data, URL, kBookmarkPath, kBookmarkVolum
 root = Path(sys.argv[2]).resolve()
 image = root / ".background" / "guide.tiff"
 store = root / ".DS_Store"
-positions = {"WinterDock.app": (145, 120), "Applications": (495, 120)}
+shortcut = "打开小镇"
+positions = {"WinterDock.app": (145, 120), "Applications": (495, 120), shortcut: (495, 249)}
 window = {
-    "WindowBounds": "{{180, 145}, {640, 456}}",
+    "WindowBounds": "{{180, 145}, {640, 508}}",
     "ShowSidebar": False,
     "ShowToolbar": False,
     "ShowTabView": False,
@@ -67,7 +68,11 @@ if sys.argv[1] == "write":
             db[name]["Iloc"] = location
 elif sys.argv[1] == "verify":
     require({f.name for f in root.iterdir() if not f.name.startswith(".")} == set(positions),
-            "安装盘只应显示 WinterDock.app 和 Applications")
+            "安装盘只应显示 WinterDock.app、Applications 和打开小镇")
+    # The target need not exist on a clean Mac or a CI runner.
+    launch = root / shortcut
+    require(launch.is_symlink() and launch.readlink() == Path("/Applications/WinterDock.app"),
+            "打开小镇必须指向 /Applications/WinterDock.app")
     require(not any(f.suffix.lower() == ".pdf" for f in root.rglob("*")),
             "安装说明只应在访达背景中显示，安装盘中发现了 PDF")
     with DSStore.open(str(store), "r") as db:

@@ -411,12 +411,17 @@ private struct LoginItemControl:View {
 // already-running process claim the newer on-disk version.
 struct AppIdentity {
     static let current=AppIdentity(bundle:.main)
+    static let repository = URL(string: "https://github.com/lovingyf/WinterDock")!
+    static let latestRelease = repository.appendingPathComponent("releases/latest")
+    static let builds = repository.appendingPathComponent("actions/workflows/dmg.yml")
     let version:String
+    let author:String
     init(bundle:Bundle) {
         let info=bundle.infoDictionary ?? [:]
         version=info["CFBundleShortVersionString"] as? String ?? "未知"
+        author=info["WinterDockAuthor"] as? String ?? "未填写"
     }
-    var summary:String {"冬日小镇 WinterDock \(version)"}
+    var summary:String {"冬日小镇 WinterDock \(version)\n作者：\(author)"}
 }
 
 private struct ChristmasReadout: View {
@@ -487,6 +492,7 @@ struct Controls:View {
     let resume:()->Void
     let calibrate:()->Void
     let replay:()->Void
+    var projectLinkAction = OpenURLAction { _ in .systemAction }
     enum Detail { case none, scenery, alignment, journal, storyOptions, smart }
     @State var detail:Detail = .none
     @State private var highlight:Show?
@@ -1106,6 +1112,31 @@ struct Controls:View {
         }
     }
 
+    private var projectLinks: some View {
+        HStack(spacing: 16) {
+            Link(destination: AppIdentity.latestRelease) {
+                Label("下载最新版", systemImage: "arrow.down.circle")
+            }
+            .help("在浏览器中查看最新正式版。右键可查看测试构建。")
+            .contextMenu {
+                Link("下载测试构建（GitHub Actions）", destination: AppIdentity.builds)
+            }
+            Rectangle().frame(width: 0.6, height: 12)
+                .foregroundStyle(pine.opacity(0.38)).accessibilityHidden(true)
+            Link(destination: AppIdentity.repository) {
+                HStack(spacing: 4) {
+                    Text("GitHub")
+                    Image(systemName: "arrow.up.right").font(.system(size: 10, weight: .semibold))
+                        .accessibilityHidden(true)
+                }
+            }
+            .help("在浏览器中打开 WinterDock 项目主页")
+        }
+        .font(.system(size: 13, weight: .medium))
+        .foregroundStyle(pine)
+        .environment(\.openURL, projectLinkAction)
+    }
+
     private var about:some View {
         let info=AppIdentity.current
         return VStack(spacing:10) {
@@ -1116,7 +1147,8 @@ struct Controls:View {
                 Text("冬日小镇").font(.system(size:22,weight:.semibold,design:.rounded))
                 Text("WinterDock").font(.system(size:12)).foregroundStyle(.secondary)
             }
-            Text("版本 \(info.version)").font(.system(size:12,weight:.medium))
+            Text("版本 \(info.version)  ·  作者 \(info.author)")
+                .font(.system(size:12,weight:.medium))
                 .monospacedDigit().textSelection(.enabled).padding(.top,3)
             Text("在 Dock 边，留一小片冬天。")
                 .font(.system(size:12)).foregroundStyle(.secondary).padding(.top,12)
@@ -1138,6 +1170,7 @@ struct Controls:View {
                 }.foregroundStyle(buttonInk)
             }.panelButton().controlSize(.small).padding(.top,8)
                 .accessibilityLabel(copiedVersion ? "已复制":"复制版本信息")
+            projectLinks.padding(.top, 15)
             Spacer(minLength:20)
         }.frame(maxWidth:.infinity,maxHeight:.infinity)
             .multilineTextAlignment(.center)

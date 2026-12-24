@@ -235,6 +235,7 @@ struct Calibration {
     private let status=NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
     private let pop=NSPopover()
     private let verify=CommandLine.arguments.contains("--check")
+    private var checkedLinks = [URL]()
     private let prefs=UserDefaults.standard
     private let key="WinterDock.settings.2"
     private lazy var whistle=NSSound(data:StationWhistle.wav())
@@ -379,12 +380,19 @@ struct Calibration {
         let renderer=Scene(art:Bundle.main.url(forResource:"Parade",withExtension:"png")!)
         let preview=MiniScene(renderer)
         mini=preview
-        let content=Controls(s:s,scene:renderer,preview:preview,
+        var content=Controls(s:s,scene:renderer,preview:preview,
             start:{[weak self] mode in self?.run(mode)},
             special:{[weak self] mode,cast,late in self?.run(mode,cast:cast,late:late)},change:{[weak self] in self?.layout(reuse:true)},
             resume:{[weak self] in self?.pop.performClose(nil)},
             calibrate:{[weak self] in self?.beginCalibration()},
             replay:{[weak self] in self?.replayOpening()})
+        if verify {
+            // Exercise both links without launching the user's browser.
+            content.projectLinkAction = OpenURLAction { [weak self] url in
+                self?.checkedLinks.append(url)
+                return .handled
+            }
+        }
         pop.contentViewController=NSHostingController(rootView:content)
         pop.contentSize=Controls.size
         pop.delegate=self
@@ -948,13 +956,13 @@ struct Calibration {
         print("Menu symbol:",status.button?.image?.size ?? .zero)
         toggle()
         func checkPage(_ index:Int) {
-            let tab=index%4, dark=index>=4
+            let tab=index%5, dark=index>=5
             func nextPage() {
                 DispatchQueue.main.asyncAfter(deadline:.now()+0.25) {
-                    if index==7 {finishPanelChecks()} else {checkPage(index+1)}
+                    if index==9 {finishPanelChecks()} else {checkPage(index+1)}
                 }
             }
-            if index==4 {s.opts.theme=2;s.opts.scenery.time=2}
+            if index==5 {s.opts.theme=2;s.opts.scenery.time=2}
             guard let host=pop.contentViewController?.view,
                   let control=segments(in:host).first(where:{$0.labels.first=="日常"}) else {exit(5)}
             control.press(tab)
@@ -965,7 +973,7 @@ struct Calibration {
                 let pickers=segments(in:host)
                 print("Page",tab,style?.rawValue ?? "unknown",host.bounds,pickers.map{$0.frame.size})
                 fflush(stdout)
-                guard pickers.count == [2,5,3,4][tab],pickers.allSatisfy({$0.frame.width>=130}) else {exit(7)}
+                guard pickers.count == [2,5,3,4,1][tab],pickers.allSatisfy({$0.frame.width>=130}) else {exit(7)}
                 let areas=pickers.map{$0.convert($0.bounds,to:host)}
                 precondition(areas.allSatisfy{frame in host.bounds.contains(frame) && areas.filter{$0.intersects(frame)}.count==1})
                 func press(_ name:String,_ index:Int) {
@@ -1029,6 +1037,24 @@ struct Calibration {
                     press("游戏模式",dark ? 1:0)
                     precondition((s.opts.keyboard==true)==dark && (s.opts.endless==true)==dark)
                     nextPage()
+                case 4:
+                    let info = AppIdentity.current
+                    precondition(!info.author.isEmpty && info.author != "未填写" && info.summary.hasSuffix("作者：\(info.author)"))
+                    checkedLinks.removeAll()
+                    clickPanel(host,point(148,545))
+                    clickPanel(host,point(249,545))
+                    DispatchQueue.main.asyncAfter(deadline:.now()+0.22) { [self] in
+                        let base = AppIdentity.repository
+                        guard checkedLinks == [AppIdentity.latestRelease, base],
+                              base.scheme == "https", base.host == "github.com",
+                              AppIdentity.latestRelease.path == base.path + "/releases/latest",
+                              AppIdentity.builds.path == base.path + "/actions/workflows/dmg.yml" else {
+                            print("FAIL: About link destinations", checkedLinks)
+                            exit(18)
+                        }
+                        print("PASS: About links to latest release and repository without opening browser")
+                        nextPage()
+                    }
                 default:
                     press("环境动效速度",dark ? 1:2)
                     press("自动彩蛋",dark ? 0:1)

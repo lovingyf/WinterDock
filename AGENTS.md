@@ -10,7 +10,7 @@
 - 用户要求打包、出安装包或交付版本时，在仓库根目录统一运行 `bash package.sh`。有已解锁的桌面且需要原生自检时运行 `bash package.sh --native-check`。不要手工调用磁盘映像工具或将旧的 .app 压缩成 ZIP 交付。
 - 以 `Resources/Info.plist` 为准。新版本同步更新版本号、递增构建号和 README 标题。只要求打包当前版本时沿用现有编号。同名包可以先用 `bash package.sh --verify` 复核。确实要重打本地同一构建时使用 `--replace`，已分发的构建号不得复用。
 - 统一输出 `outputs/WinterDock-<版本号>.dmg`，卷名为 `WinterDock <版本号>`。构建号保留在应用内，不给文件名加架构或预览后缀。
-- 安装盘只显示 `WinterDock.app` 和指向 `/Applications` 的 `Applications`。安装指引直接显示在访达背景中，禁止生成或附带 PDF。修改指引时维护 `packaging/FinderGuide.swift` 和 `packaging/finder_layout.py`，打开成品检查箭头是否指向右侧「应用程序」、四步说明是否一屏可见。
+- 安装盘只显示 `WinterDock.app`、指向 `/Applications` 的 `Applications` 和指向 `/Applications/WinterDock.app` 的「打开小镇」。安装指引直接显示在访达背景中，禁止生成或附带 PDF。修改指引时维护 `packaging/FinderGuide.swift` 和 `packaging/finder_layout.py`，打开成品检查箭头是否指向右侧「应用程序」、「打开小镇」是否在文件夹下方、四步说明是否一屏可见。校验快捷方式时检查链接本身，不要求构建机已安装应用。
 - 打包失败时修复原因并重新运行脚本。交付时附 DMG 路径、版本、构建号、SHA-256、实际验证结果及签名状态。当前使用本地临时签名，未经 Apple 公证。不得关闭系统安全保护或修改用户的安全设置。
 - 本地 DMG 留在 `outputs/`，不提交安装包。未经明确要求，不主动推送代码、创建标签或发布 Release。
 
