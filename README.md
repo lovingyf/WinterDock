@@ -16,7 +16,7 @@ WinterDock 是一款 macOS 菜单栏应用，在 Dock 上沿铺一条雪道。�
 
 ## 安装
 
-1. 从 [GitHub Releases](https://github.com/lovingyf/WinterDock/releases) 下载 DMG。若尚无正式版，可在 [GitHub Actions](https://github.com/lovingyf/WinterDock/actions/workflows/dmg.yml) 打开最近一次成功的主线构建，在 **Artifacts** 下载。
+1. 打开[最新正式版](https://github.com/lovingyf/WinterDock/releases/latest)，在 **Assets** 里下载以 `.dmg` 结尾的安装包。
 2. 打开 DMG，把左侧的 WinterDock 拖到右上方的「应用程序」。等复制完成后，双击安装盘里的「打开小镇」。
 3. 点击菜单栏的雪花，打开小镇面板。建议将 Dock 固定在屏幕底部并关闭自动隐藏。
 
@@ -53,7 +53,7 @@ open build/WinterDock.app
 
 ### GitHub 自动打包
 
-推送或手动构建 `main` 会生成保留 14 天的 DMG。正式发布前，先确认主线构建成功，再按[发布步骤](docs/MAINTENANCE.md#发布步骤)推送版本标签。
+推送或手动构建 `main` 会在 [Actions](https://github.com/lovingyf/WinterDock/actions/workflows/dmg.yml) 生成保留 14 天的 DMG。正式发布前，先确认主线构建成功，再按[发布步骤](docs/MAINTENANCE.md#发布步骤)推送版本标签。工作流发布后会核对 GitHub 上的安装包名称、上传状态和 SHA-256。
 
 ## 许可
 

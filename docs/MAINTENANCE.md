@@ -44,7 +44,7 @@ build/demo --opening | ffmpeg -f rawvideo -pixel_format bgra -video_size 1942x81
 
 ## GitHub 下载入口
 
-「关于」中的地址统一由 [AppIdentity](../Sources/App/Controls.swift) 定义。项目主页、最新正式版和测试构建分别使用仓库根地址、`/releases/latest` 和 `/actions/workflows/dmg.yml`。首个正式版发布前，右键点「下载最新版」可查看 Actions。私有仓库需要在浏览器中登录有权限的 GitHub 账号。仓库迁移时同步更新应用和 README 的地址。
+「关于」中的地址统一由 [AppIdentity](../Sources/App/ReleaseUpdates.swift) 定义。项目主页、最新正式版和测试构建分别使用仓库根地址、`/releases/latest` 和 `/actions/workflows/dmg.yml`。首个正式版发布前，右键点「下载最新版」可查看 Actions。私有仓库需要在浏览器中登录有权限的 GitHub 账号。仓库迁移时同步更新应用和 README 的地址。
 
 ## 发布步骤
 
@@ -59,6 +59,6 @@ git tag -a "v$version" -m "WinterDock $version" HEAD &&
   git push origin "refs/tags/v$version"
 ```
 
-3. 核对 Release 中的提交、构建号和 SHA-256。下载后运行 `shasum -a 256 WinterDock-*.dmg` 比对文件摘要。
+3. 工作流发布后会核对 GitHub 上的安装包名称、上传状态和 SHA-256。打开[最新版](https://github.com/lovingyf/WinterDock/releases/latest)，核对提交和构建号。匿名下载后运行 `shasum -a 256 WinterDock-*.dmg` 比对文件摘要。
 
 工作流跳过不在 `origin/main` 历史中的标签。主线上的 `vX.Y.Z` 标签与被标记提交的版本不一致时会报错，其他格式的主线标签只生成构建产物。发布前会再次核对标签提交和 DMG 的 SHA-256。保留已发布标签和附件。若上传中断，先检查同名草稿再重试。

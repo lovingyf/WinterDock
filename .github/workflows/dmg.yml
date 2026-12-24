@@ -134,7 +134,11 @@ jobs:
           fi
 
           {
-            echo "构建号 $BUILD_NUMBER · Apple 芯片与 Intel 通用"
+            echo "下载 **WinterDock-${tag#v}.dmg**，适用于 macOS 13 及以上的 Apple 芯片和 Intel Mac。"
+            echo
+            echo '将 WinterDock 拖到「应用程序」，复制完成后双击「打开小镇」。'
+            echo
+            echo "构建号 $BUILD_NUMBER"
             echo
             echo "提交 $BUILT_COMMIT"
             echo
@@ -145,4 +149,10 @@ jobs:
 
           release_url=$(gh release create "$tag" "$dmg" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --title "WinterDock $tag" --notes-file release-notes.md)
-          echo "[WinterDock $tag]($release_url)" >> "$GITHUB_STEP_SUMMARY"
+          asset=$(basename "$dmg")
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" |
+            jq -e --arg name "$asset" --arg digest "sha256:$EXPECTED_SHA256" '
+              .draft == false and .prerelease == false and
+              any(.assets[]; .name == $name and .state == "uploaded" and .digest == $digest)
+            ' >/dev/null
+          echo "[WinterDock $tag]($release_url) · $asset · SHA-256 已核对" >> "$GITHUB_STEP_SUMMARY"
