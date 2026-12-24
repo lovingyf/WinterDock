@@ -26,10 +26,6 @@ final class ReleaseUpdates: ObservableObject {
         static let checked = "WinterDock.updates.checked"
         static let disabled = "WinterDock.updates.disabled"
     }
-    private struct Release: Decodable {
-        let tag_name: String
-        let draft, prerelease: Bool
-    }
     private let installed: String
     private let defaults: UserDefaults?
     @Published private var latest: String?
@@ -74,10 +70,12 @@ final class ReleaseUpdates: ObservableObject {
         defaults?.set(available, forKey: Key.seen)
     }
 
-    func receive(_ data: Data, status: Int) {
-        guard automatic, status == 200, let release = try? JSONDecoder().decode(Release.self, from: data),
-              !release.draft, !release.prerelease, release.tag_name.hasPrefix("v") else { return }
-        let version = String(release.tag_name.dropFirst())
+    func receive(_ destination: URL?, status: Int) {
+        // Accept only a canonical tag on this repository, never a login page or another host.
+        let prefix = AppIdentity.repository.absoluteString + "/releases/tag/v"
+        guard automatic, status == 200, let target = destination?.absoluteString,
+              target.hasPrefix(prefix) else { return }
+        let version = String(target.dropFirst(prefix.count))
         guard Self.components(version) != nil else { return }
         latest = version
         defaults?.set(version, forKey: Key.latest)
@@ -103,14 +101,13 @@ final class ReleaseUpdates: ObservableObject {
         let session = URLSession(configuration: config)
         Task { @MainActor in
             defer { session.finishTasksAndInvalidate() }
-            let path = AppIdentity.repository.path
-            guard let url = URL(string: "https://api.github.com/repos\(path)/releases/latest") else { return }
-            var request = URLRequest(url: url)
-            request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+            // Follow the same stable-release redirect as the About link, without a page body.
+            var request = URLRequest(url: AppIdentity.latestRelease)
+            request.httpMethod = "HEAD"
             request.setValue("WinterDock", forHTTPHeaderField: "User-Agent")
-            guard let (data, response) = try? await session.data(for: request),
+            guard let (_, response) = try? await session.data(for: request),
                   let http = response as? HTTPURLResponse else { return }
-            receive(data, status: http.statusCode)
+            receive(http.url, status: http.statusCode)
         }
     }
 }

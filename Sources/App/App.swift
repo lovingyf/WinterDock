@@ -1002,8 +1002,8 @@ struct Calibration {
                 // A different fixture for each appearance, always ahead of the build.
                 let parts = AppIdentity.current.version.split(separator: ".")
                 let next = "\(parts[0]).\(Int(parts[1])! + (dark ? 2 : 1)).0"
-                let release = #"{"tag_name":"v\#(next)","draft":false,"prerelease":false}"#
-                updates.receive(Data(release.utf8), status: 200)
+                let release = AppIdentity.repository.appendingPathComponent("releases/tag/v\(next)")
+                updates.receive(release, status: 200)
                 precondition(updates.unread && updates.available == next)
             }
             precondition(updates.unread)

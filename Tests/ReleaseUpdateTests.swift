@@ -5,21 +5,28 @@ extension Checks {
         let suite = "WinterDock.tests.updates.\(UUID().uuidString)"
         let prefs = UserDefaults(suiteName: suite)!
         defer { prefs.removePersistentDomain(forName: suite) }
-        func release(_ tag: String, draft: Bool = false, prerelease: Bool = false) -> Data {
-            Data(#"{"tag_name":"\#(tag)","draft":\#(draft),"prerelease":\#(prerelease)}"#.utf8)
+        func release(_ tag: String) -> URL {
+            AppIdentity.repository.appendingPathComponent("releases/tag/\(tag)")
         }
 
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let app = ReleaseUpdates(installed: "0.9.9", defaults: prefs)
         precondition(!app.unread && app.available == nil && app.reserveCheck(at: now))
         precondition(!app.reserveCheck(at: now))
-        for bad in [Data(), release("v0.9.9"), release("v0.9.8"), release("v0.10.0-rc1"),
-                    release("v0.10"), release("v00.10.0"), release("v0.10.0", draft: true),
-                    release("v0.10.0", prerelease: true), release("v0.x.0")] {
+        let invalid: [URL?] = [
+            nil, AppIdentity.latestRelease, URL(string: "https://github.com/login"),
+            URL(string: "https://github.com/other/WinterDock/releases/tag/v2.0.0"),
+            URL(string: "https://example.org/lovingyf/WinterDock/releases/tag/v2.0.0"),
+            URL(string: "https://github.com/lovingyf/WinterDock/releases/tag/v2.0.0?test"),
+            release("v0.9.9"), release("v0.9.8"), release("v0.10.0-rc1"),
+            release("v0.10"), release("v00.10.0"), release("v0.x.0")
+        ]
+        for bad in invalid {
             app.receive(bad, status: 200)
             precondition(!app.unread && app.available == nil)
         }
         let next = release("v0.10.0")
+        app.receive(next, status: 403)
         app.receive(next, status: 404)
         precondition(!app.unread)
         app.receive(next, status: 200)
@@ -35,7 +42,7 @@ extension Checks {
         precondition(!restarted.unread && restarted.available == "0.10.0")
         restarted.receive(release("v0.10.1"), status: 200)
         precondition(restarted.unread)
-        restarted.receive(Data(), status: 503)
+        restarted.receive(nil, status: 503)
         precondition(restarted.unread)
         restarted.automatic = false
         let disabled = ReleaseUpdates(installed: "0.9.9", defaults: prefs)

@@ -44,7 +44,7 @@ build/demo --opening | ffmpeg -f rawvideo -pixel_format bgra -video_size 1942x81
 
 ## GitHub 下载入口
 
-「关于」中的地址统一由 [AppIdentity](../Sources/App/ReleaseUpdates.swift) 定义。项目主页、最新正式版和测试构建分别使用仓库根地址、`/releases/latest` 和 `/actions/workflows/dmg.yml`。首个正式版发布前，右键点「下载最新版」可查看 Actions。私有仓库需要在浏览器中登录有权限的 GitHub 账号。仓库迁移时同步更新应用和 README 的地址。
+「关于」中的地址统一由 [AppIdentity](../Sources/App/ReleaseUpdates.swift) 定义。项目主页、最新正式版和测试构建分别使用仓库根地址、`/releases/latest` 和 `/actions/workflows/dmg.yml`。自动检查通过 HEAD 请求读取最新版链接跳转后的标签，只有当前仓库的正式版地址和规范的 `vX.Y.Z` 版本号会生效。仓库迁移时同步更新应用和 README 的地址。
 
 ## 发布步骤
 
