@@ -49,7 +49,7 @@ struct Anchor {
         let screens=NSScreen.screens
         guard let primary=screens.first else {return nil}
         let visible = screens.filter { $0.visibleFrame.minY - $0.frame.minY > 12 }
-        let screen = visible.first ?? NSScreen.main ?? primary
+        let screen = visible.first ?? screens.first(where: { $0 == NSScreen.main }) ?? primary
         // Window server coordinates point down from the primary display's top left.
         let dockID=NSRunningApplication.runningApplications(withBundleIdentifier:"com.apple.dock").first?.processIdentifier
         var dockWindows=Set<Int>()
@@ -61,52 +61,37 @@ struct Anchor {
                 let layer=info[kCGWindowLayer as String] as? Int ?? 0
                 let owner=info[kCGWindowOwnerName as String] as? String
                 let pid=(info[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value
-                guard (dockID != nil && pid == dockID) || owner=="Dock" || layer==Int(CGWindowLevelForKey(.dockWindow)),
+                guard layer == Int(CGWindowLevelForKey(.dockWindow)),
+                      (dockID != nil && pid == dockID) || owner=="Dock",
                       let raw=info[kCGWindowBounds as String] as? [String:NSNumber],
                       let left=raw["X"]?.doubleValue,let top=raw["Y"]?.doubleValue,let width=raw["Width"]?.doubleValue,let height=raw["Height"]?.doubleValue else { continue }
                 let number=info[kCGWindowNumber as String] as? Int ?? 0
-                if layer==Int(CGWindowLevelForKey(.dockWindow)),let dockID,pid==dockID,number>0 {
-                    dockWindows.insert(number)
-                }
+                if number > 0 { dockWindows.insert(number) }
                 let dock=CGRect(x:left,y:primary.frame.maxY-top-height,width:width,height:height)
                 if debug { print("Dock geometry",layer,dock) }
-                guard layer == Int(CGWindowLevelForKey(.dockWindow)),width>180,height>20,height<260,
-                      let target=screens.first(where:{abs($0.frame.minY-dock.minY)<38 && $0.frame.contains(point(dock.midX,dock.midY))}),
-                      width<target.frame.width*0.995 else {continue}
-                return Anchor(frame:dock,display:target.frame,measured:true,hasDock:true,dockWindow:dockWindows.contains(number) ? number:0,appWindows:appWindows)
+                for target in screens {
+                    let reserved = target.visibleFrame.minY - target.frame.minY
+                    guard let frame = DockGeometry.measured(dock, screen:target.frame, reserved:reserved) else { continue }
+                    return Anchor(frame:frame,display:target.frame,measured:true,hasDock:true,
+                                  dockWindow:number,appWindows:appWindows)
+                }
             }
         }
-        let bottom=screen.frame.minY
-        let reserved=screen.visibleFrame.minY-bottom
-        var dockWindow=0
-        if reserved>20 && reserved<260 {
-            func hit(_ x:Double,_ y:Double)->Int {
+        let reserved = screen.visibleFrame.minY - screen.frame.minY
+        for candidate in [screen] + screens.filter({ $0 != screen }) {
+            let frame = candidate.frame
+            let result = DockGeometry.probe(screen:frame, reserved:candidate.visibleFrame.minY-frame.minY,
+                                            dockWindows:dockWindows) { x,y in
                 NSWindow.windowNumber(at:point(x,y),belowWindowWithWindowNumber:below)
             }
-            let testY=bottom+reserved*0.52
-            let cx=screen.frame.midX
-            let center=hit(cx,testY)
-            if dockWindows.contains(center) {dockWindow=center}
-            if debug {print("Dock hit test",center,hit(screen.frame.minX+12,testY),hit(screen.frame.maxX-12,testY))}
-            if center>0 && hit(screen.frame.minX+12,testY) != center && hit(screen.frame.maxX-12,testY) != center {
-                func edge(_ outside:Double)->Double {
-                    var l=cx,r=outside
-                    while abs(l-r)>1 {
-                        let m=(l+r)*0.5
-                        if hit(m,testY)==center {l=m} else {r=m}
-                    }
-                    return l
-                }
-                let x=edge(screen.frame.minX),end=edge(screen.frame.maxX)
-                if abs((x+end)/2-cx)<8 && end-x>180 && hit(cx,bottom+reserved+12) != center {
-                    let r=CGRect(x:x,y:bottom,width:end-x,height:reserved)
-                    return Anchor(frame:r,display:screen.frame,measured:true,hasDock:true,dockWindow:dockWindow,appWindows:appWindows)
-                }
+            if let result {
+                return Anchor(frame:result.frame,display:frame,measured:true,hasDock:true,
+                              dockWindow:result.window,appWindows:appWindows)
             }
         }
         let w = estimatedWidth(display:screen.frame.width,reserved:reserved)
         let fallback=CGRect(x:screen.frame.midX-w/2,y:screen.frame.minY,width:w,height:max(6,screen.visibleFrame.minY-screen.frame.minY))
-        return Anchor(frame:fallback,display:screen.frame,measured:false,hasDock:!visible.isEmpty,dockWindow:dockWindow,appWindows:appWindows)
+        return Anchor(frame:fallback,display:screen.frame,measured:false,hasDock:!visible.isEmpty,appWindows:appWindows)
     }
 }
 
@@ -266,7 +251,8 @@ struct Calibration {
         if #available(macOS 14.0,*) {
             (displayClock as? CADisplayLink)?.invalidate()
             displayClock=nil
-            if let screen=panel.screen ?? NSScreen.main {
+            let screens = NSScreen.screens
+            if let screen = screens.first(where: { $0.frame == anchor?.display }) ?? screens.first {
                 let link=screen.displayLink(target:self,selector:#selector(sync(_:)))
                 link.add(to:.main,forMode:.common)
                 displayClock=link
@@ -284,6 +270,8 @@ struct Calibration {
     private var windowOverlap=false
     private var dockFollow=DockFollow()
     private var measuredAt=0.0
+    private var displayRetry:DispatchWorkItem?
+    private var waitingForDock=false
     private var asleep=false,laidOut:Show?
     private var showingScore=false
     private lazy var firework=NSSound(data:StationWhistle.wav(firework:true))
@@ -403,12 +391,16 @@ struct Calibration {
         ws.addObserver(self,selector:#selector(sleep),name:NSWorkspace.screensDidSleepNotification,object:nil)
         ws.addObserver(self,selector:#selector(wake),name:NSWorkspace.screensDidWakeNotification,object:nil)
         ws.addObserver(self,selector:#selector(resetLayout),name:NSWorkspace.activeSpaceDidChangeNotification,object:nil)
-        NotificationCenter.default.addObserver(self,selector:#selector(resetLayout),name:NSApplication.didChangeScreenParametersNotification,object:nil)
+        NotificationCenter.default.addObserver(self,selector:#selector(screensChanged),name:NSApplication.didChangeScreenParametersNotification,object:nil)
         for name in [NSWorkspace.didLaunchApplicationNotification,NSWorkspace.didTerminateApplicationNotification] {
             ws.addObserver(self,selector:#selector(dockChanged),name:name,object:nil)
         }
         layout()
         startClock()
+        if !verify {
+            updates.viewingAbout = { [weak self] in self?.pop.isShown == true && self?.s.tab == 4 }
+            updates.start()
+        }
         if verify {
             DispatchQueue.main.asyncAfter(deadline:.now()+0.55) { [self] in check() }
         } else if CommandLine.arguments.contains("--settings") || CommandLine.arguments.contains("--about") {
@@ -421,7 +413,7 @@ struct Calibration {
     func store(){
         if !verify,let data=try? JSONEncoder().encode(s.opts){prefs.set(data,forKey:key)}
     }
-    func applicationWillTerminate(_ notification:Notification){s.activities.flush();s.flushHabitat();setCadence(0);store()}
+    func applicationWillTerminate(_ notification:Notification){updates.stop();s.activities.flush();s.flushHabitat();setCadence(0);store()}
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool {
         if !pop.isShown {toggle()};return true
     }
@@ -447,7 +439,7 @@ struct Calibration {
             updateAppearance()
             pop.show(relativeTo:button.bounds,of:button,preferredEdge:.minY)
             pop.contentViewController?.view.window?.makeKey()
-            updates.checkIfDue()
+            if s.tab == 4 { updates.markRead() }
             changingFocus=false
             syncInput()
         }
@@ -458,9 +450,46 @@ struct Calibration {
         view.calibration=Calibration()
         layout()
     }
-    func popoverDidClose(_ notification:Notification){last=ProcessInfo.processInfo.systemUptime;syncInput()}
+    func popoverDidClose(_ notification:Notification){updates.resetFeedback();last=ProcessInfo.processInfo.systemUptime;syncInput()}
     @objc func sleep(){dismissDockInput();s.activities.cancel();s.activities.flush();pauseForFocusLoss();asleep=true;setCadence(0);panel.orderOut(nil);syncInput()}
-    @objc func wake(){s.townWake(Date().timeIntervalSince1970);asleep=false;last=ProcessInfo.processInfo.systemUptime;resetLayout()}
+    @objc func wake(){
+        s.townWake(Date().timeIntervalSince1970)
+        asleep=false
+        updates.wake()
+        screensChanged()
+    }
+
+    // Rebind independently of CADisplayLink. A disconnected screen may never
+    // deliver the next frame, and macOS may move the Dock after the notification.
+    @objc private func screensChanged() {
+        displayRetry?.cancel()
+        dismissDockInput()
+        view.calibration=nil
+        view.dockFade=nil
+        magnification=DockMagnification()
+        dockHover=DockHover()
+        anchor=nil
+        dockFollow=DockFollow()
+        measuredAt=0
+        windowOverlap=false
+        waitingForDock=true
+        last=ProcessInfo.processInfo.systemUptime
+        refreshDisplays(0)
+    }
+
+    private func refreshDisplays(_ attempt:Int) {
+        let delays = [0.15, 0.4, 1.0]
+        if attempt >= delays.count { waitingForDock=false }
+        layout()
+        startClock()
+        guard attempt < delays.count || NSScreen.screens.isEmpty else {
+            displayRetry=nil
+            return
+        }
+        let retry = DispatchWorkItem { [weak self] in self?.refreshDisplays(attempt+1) }
+        displayRetry=retry
+        DispatchQueue.main.asyncAfter(deadline:.now() + (attempt < delays.count ? delays[attempt] : 1), execute:retry)
+    }
     @objc func resetLayout(){dismissDockInput();s.activities.resetPointer();nextLayout=0;startClock()}
     @objc private func dockChanged(){nextLayout=0}
     func run(_ mode:Show?,cast:ArrivalCast = .all,late:Bool?=nil){
@@ -615,13 +644,20 @@ struct Calibration {
         let now=ProcessInfo.processInfo.systemUptime
         nextLayout=now+(ProcessInfo.processInfo.isLowPowerModeEnabled ? 0.20:0.10)
         let checkOverlap=s.opts.smartOpacity.enabled && s.opts.smartOpacity.amount<1
-        guard var info=(reuse ? anchor : Anchor.find(below:panel.windowNumber,checkOverlap:checkOverlap))
-            else {dismissDockInput();panel.orderOut(nil);return}
+        guard var info=(reuse ? anchor : Anchor.find(below:panel.windowNumber,checkOverlap:checkOverlap)),
+              !waitingForDock || info.hasDock else {
+            anchor=nil
+            dockFollow=DockFollow()
+            dismissDockInput()
+            panel.orderOut(nil)
+            return
+        }
+        let reacquired = anchor?.hasDock == false && info.hasDock
         if !reuse {
             let previous=anchor.flatMap { $0.hasDock && info.hasDock && $0.display==info.display ? $0:nil }
             let holding=dockHover.hold(previous:previous?.frame,sample:info.frame,mouse:NSEvent.mouseLocation,now:now)
             // Retain a good measurement through brief gaps in window metadata.
-            if let previous,holding || (previous.measured && !info.measured &&
+            if let previous,(holding && previous.measured) || (previous.measured && !info.measured &&
                 abs(previous.frame.maxY-info.frame.maxY)<8 && now-measuredAt<0.8) {
                 info=Anchor(frame:previous.frame,display:previous.display,measured:previous.measured,
                             hasDock:previous.hasDock,dockWindow:info.dockWindow,appWindows:info.appWindows)
@@ -639,7 +675,7 @@ struct Calibration {
         let middle=calibrating ? base.midX : max(display.minX+span/2,min(display.maxX-span/2,base.midX+opts.offset))
         let baseline=info.hasDock ? max(display.minY+22,base.maxY-opts.inset):display.minY+max(22,25-opts.inset)
         dockFollow.retarget(DockPlacement(left:middle-span/2,right:middle+span/2,baseline:baseline),
-                            on:display,immediate:calibrating)
+                            on:display,immediate:calibrating || reacquired)
         applyDockFrame(0)
         if let placement=dockFollow.current {
             windowOverlap=checkOverlap && s.overlapsWindow(at:placement,windows:info.appWindows)
@@ -1085,18 +1121,20 @@ struct Calibration {
                     let info = AppIdentity.current
                     precondition(!info.author.isEmpty && info.author != "未填写" && info.summary.hasSuffix("作者：\(info.author)"))
                     checkedLinks.removeAll()
-                    clickPanel(host,point(148,545))
-                    clickPanel(host,point(249,545))
-                    DispatchQueue.main.asyncAfter(deadline:.now()+0.22) { [self] in
+                    clickPanel(host,point(169,409))
+                    clickPanel(host,point(148,557))
+                    clickPanel(host,point(249,557))
+                    DispatchQueue.main.asyncAfter(deadline:.now()+0.5) { [self] in
                         let base = AppIdentity.repository
-                        guard checkedLinks == [AppIdentity.latestRelease, base],
+                        guard checkedLinks == [AppIdentity.latestRelease, AppIdentity.history, base],
                               base.scheme == "https", base.host == "github.com",
+                              AppIdentity.history.path == base.path + "/releases",
                               AppIdentity.latestRelease.path == base.path + "/releases/latest",
                               AppIdentity.builds.path == base.path + "/actions/workflows/dmg.yml" else {
                             print("FAIL: About link destinations", checkedLinks)
                             exit(18)
                         }
-                        print("PASS: About links to latest release and repository without opening browser")
+                        print("PASS: About links to latest release, history and repository without opening browser")
                         nextPage()
                     }
                 default:

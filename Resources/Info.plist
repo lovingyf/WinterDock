@@ -8,8 +8,8 @@
   <key>CFBundleDisplayName</key><string>冬日小镇</string>
   <key>CFBundleIdentifier</key><string>local.winterdock.parade</string>
   <key>WinterDockAuthor</key><string>lovingyf</string>
-  <key>CFBundleVersion</key><string>42</string>
-  <key>CFBundleShortVersionString</key><string>0.28.1</string>
+  <key>CFBundleVersion</key><string>43</string>
+  <key>CFBundleShortVersionString</key><string>0.29.0</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>LSUIElement</key><true/>
   <key>LSMinimumSystemVersion</key><string>13.0</string>

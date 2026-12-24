@@ -6,6 +6,7 @@ import Combine
 struct AppIdentity {
     static let current=AppIdentity(bundle:.main)
     static let repository = URL(string: "https://github.com/lovingyf/WinterDock")!
+    static let history = repository.appendingPathComponent("releases")
     static let latestRelease = repository.appendingPathComponent("releases/latest")
     static let builds = repository.appendingPathComponent("actions/workflows/dmg.yml")
     let version:String
@@ -23,21 +24,44 @@ final class ReleaseUpdates: ObservableObject {
     private enum Key {
         static let latest = "WinterDock.updates.latest"
         static let seen = "WinterDock.updates.seen"
-        static let checked = "WinterDock.updates.checked"
         static let disabled = "WinterDock.updates.disabled"
     }
     private let installed: String
     private let defaults: UserDefaults?
     @Published private var latest: String?
     @Published private var seen: String?
+    enum State { case idle, checking, current, failed }
+    typealias Fetch = () async -> (URL?, Int)
+    private let fetch: Fetch
+    private var running = false
+    private var userRequested = false
+    private var timer: Timer?
+    private var request: Task<Void, Never>?
+    private(set) var deadline: Date?
+    var viewingAbout: () -> Bool = { false }
+    @Published private(set) var state: State = .idle
     @Published var automatic: Bool {
-        didSet { defaults?.set(!automatic, forKey: Key.disabled) }
+        didSet {
+            guard automatic != oldValue else { return }
+            defaults?.set(!automatic, forKey: Key.disabled)
+            if automatic {
+                schedule(after: 30)
+            } else {
+                cancelTimer()
+                if request != nil && !userRequested {
+                    request?.cancel()
+                    request = nil
+                    state = .idle
+                }
+            }
+        }
     }
 
-    // No defaults in native tests and previews. They never contact GitHub.
-    init(installed: String, defaults: UserDefaults?) {
+    init(installed: String, defaults: UserDefaults?, fetch: Fetch? = nil) {
         self.installed = installed
         self.defaults = defaults
+        // Test models without a defaults domain never contact GitHub.
+        self.fetch = fetch ?? (defaults == nil ? { (nil, 0) } : Self.fetchRelease)
         latest = defaults?.string(forKey: Key.latest)
         seen = defaults?.string(forKey: Key.seen)
         automatic = !(defaults?.bool(forKey: Key.disabled) ?? false)
@@ -53,45 +77,112 @@ final class ReleaseUpdates: ObservableObject {
     }
 
     var available: String? {
-        guard automatic, let latest, let current = Self.components(installed),
+        guard let latest, let current = Self.components(installed),
               let next = Self.components(latest), current.lexicographicallyPrecedes(next) else { return nil }
         return latest
     }
 
-    var unread: Bool {
+    var unread: Bool { automatic && newerThanSeen }
+
+    private var newerThanSeen: Bool {
         guard let available, let next = Self.components(available) else { return false }
         guard let seen, let read = Self.components(seen) else { return true }
         return read.lexicographicallyPrecedes(next)
     }
 
     func markRead() {
-        guard unread, let available else { return }
+        guard newerThanSeen, let available else { return }
         seen = available
         defaults?.set(available, forKey: Key.seen)
     }
 
-    func receive(_ destination: URL?, status: Int) {
-        // Accept only a canonical tag on this repository, never a login page or another host.
+    // Only accept the official repository's canonical release destination.
+    static func version(at destination: URL?, status: Int) -> String? {
         let prefix = AppIdentity.repository.absoluteString + "/releases/tag/v"
-        guard automatic, status == 200, let target = destination?.absoluteString,
-              target.hasPrefix(prefix) else { return }
+        guard status == 200, let target = destination?.absoluteString,
+              target.hasPrefix(prefix) else { return nil }
         let version = String(target.dropFirst(prefix.count))
-        guard Self.components(version) != nil else { return }
+        return components(version) == nil ? nil : version
+    }
+
+    func start() {
+        running = true
+        schedule(after: 30)
+    }
+
+    func stop() {
+        running = false
+        cancelTimer()
+        request?.cancel()
+        request = nil
+        state = .idle
+    }
+
+    private func cancelTimer() {
+        timer?.invalidate()
+        timer = nil
+        deadline = nil
+    }
+
+    private func schedule(after delay: TimeInterval) {
+        cancelTimer()
+        guard running, automatic, request == nil else { return }
+        let due = Date().addingTimeInterval(delay)
+        deadline = due
+        let alarm = Timer(fire: due, interval: 0, repeats: false) { [weak self] _ in
+            self?.check(manual: false)
+        }
+        timer = alarm
+        RunLoop.main.add(alarm, forMode: .common)
+    }
+
+    func wake() {
+        // Run-loop timers can pause during sleep. Keep the original wall-clock deadline.
+        if let deadline { schedule(after: max(0, deadline.timeIntervalSinceNow)) }
+    }
+
+    func checkManually() { check(manual: true) }
+
+    private func check(manual: Bool) {
+        guard manual || (running && automatic) else { return }
+        if request != nil {
+            // A manual click can share an in-flight automatic check.
+            if manual { userRequested = true }
+            return
+        }
+        cancelTimer()
+        userRequested = manual
+        state = .checking
+        let fetch = self.fetch
+        request = Task { @MainActor [weak self] in
+            let result = await fetch()
+            guard !Task.isCancelled, let self else { return }
+            self.request = nil
+            let manual = self.userRequested
+            self.userRequested = false
+            self.receive(result.0, status: result.1, manual: manual)
+        }
+    }
+
+    func receive(_ destination: URL?, status: Int, manual: Bool = false) {
+        guard manual || automatic else { return }
+        guard let version = Self.version(at: destination, status: status) else {
+            state = manual ? .failed : .idle
+            schedule(after: 3600)
+            return
+        }
         latest = version
         defaults?.set(version, forKey: Key.latest)
+        if manual || viewingAbout() { markRead() }
+        state = manual && available == nil ? .current : .idle
+        schedule(after: 86400)
     }
 
-    func reserveCheck(at now: Date) -> Bool {
-        guard automatic, let defaults else { return false }
-        if let last = defaults.object(forKey: Key.checked) as? Date,
-           (0..<86400).contains(now.timeIntervalSince(last)) { return false }
-        // Reserve before starting I/O so rapid panel opens cannot send duplicate requests.
-        defaults.set(now, forKey: Key.checked)
-        return true
+    func resetFeedback() {
+        if state != .checking { state = .idle }
     }
 
-    func checkIfDue() {
-        guard reserveCheck(at: Date()) else { return }
+    private static func fetchRelease() async -> (URL?, Int) {
         let config = URLSessionConfiguration.ephemeral
         config.httpShouldSetCookies = false
         config.httpCookieStorage = nil
@@ -99,15 +190,12 @@ final class ReleaseUpdates: ObservableObject {
         config.urlCache = nil
         config.timeoutIntervalForResource = 12
         let session = URLSession(configuration: config)
-        Task { @MainActor in
-            defer { session.finishTasksAndInvalidate() }
-            // Follow the same stable-release redirect as the About link, without a page body.
-            var request = URLRequest(url: AppIdentity.latestRelease)
-            request.httpMethod = "HEAD"
-            request.setValue("WinterDock", forHTTPHeaderField: "User-Agent")
-            guard let (_, response) = try? await session.data(for: request),
-                  let http = response as? HTTPURLResponse else { return }
-            receive(http.url, status: http.statusCode)
-        }
+        defer { session.finishTasksAndInvalidate() }
+        var request = URLRequest(url: AppIdentity.latestRelease)
+        request.httpMethod = "HEAD"
+        request.setValue("WinterDock", forHTTPHeaderField: "User-Agent")
+        guard let (_, response) = try? await session.data(for: request),
+              let http = response as? HTTPURLResponse else { return (nil, 0) }
+        return (http.url, http.statusCode)
     }
 }

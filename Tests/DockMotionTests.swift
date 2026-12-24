@@ -51,7 +51,34 @@ extension Checks {
         print("PASS: Dock magnification, gaps, window identity, negative display origin, local alpha and recovery")
     }
 
+    private static func displayHandoff() {
+        // Simulate unplugging the primary, then promoting a smaller display to (0,0).
+        let old = box(-1920,-140,1920,1080), screen = box(0,0,1285,820)
+        let removed = box(-1560,-140,1200,88), dock = box(245,0,795,79)
+        precondition(DockGeometry.measured(removed,screen:screen,reserved:79) == nil)
+        precondition(DockGeometry.measured(removed,screen:old,reserved:88) == removed)
+        precondition(DockGeometry.measured(box(0,0,1285,96),screen:screen,reserved:79) == nil)
+        precondition(DockGeometry.measured(box(245,-21,795,60),screen:screen,reserved:79) == dock)
+        precondition(DockGeometry.measured(dock,screen:screen,reserved:0) == dock)
+
+        func hit(_ x: Double,_ y: Double) -> Int { dock.contains(point(x,y)) ? 81 : 33 }
+        let recovered = DockGeometry.probe(screen:screen,reserved:0,dockWindows:[81],hit:hit)!
+        precondition(recovered.window == 81 && abs(recovered.frame.width-dock.width)<2)
+        precondition(abs(recovered.frame.maxY-dock.maxY)<1)
+        precondition(DockGeometry.probe(screen:screen,reserved:0,dockWindows:[33],hit:hit) == nil)
+        precondition(DockGeometry.probe(screen:screen,reserved:0,dockWindows:[],hit:hit) == nil)
+        precondition(DockGeometry.probe(screen:screen,reserved:0,dockWindows:[81]) { _,_ in 81 } == nil)
+        let fallback = DockGeometry.probe(screen:screen,reserved:79,dockWindows:[],hit:hit)!
+        precondition(fallback.window==0 && abs(fallback.frame.width-795)<2)
+        let negative = DockGeometry.probe(screen:old,reserved:0,dockWindows:[42]) { x,y in
+            removed.contains(point(x,y)) ? 42 : 0
+        }!
+        precondition(abs(negative.frame.maxY-removed.maxY)<1 && abs(negative.frame.width-1200)<2)
+        print("PASS: monitor handoff, stale bounds, missing insets, verified Dock probes and negative origins")
+    }
+
     static func dockMotion() {
+        displayHandoff()
         magnificationChecks()
         var hover=DockHover()
         let rest=box(300,0,1100,88),expanded=box(245,0,1210,148)

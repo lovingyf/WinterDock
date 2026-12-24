@@ -1,6 +1,52 @@
 import Foundation
 import CoreGraphics
 
+// During a monitor handoff the window server and visibleFrame can update in
+// different orders. All coordinates below are AppKit points on the new screen.
+enum DockGeometry {
+    static func measured(_ dock: CGRect, screen: CGRect, reserved: Double) -> CGRect? {
+        guard dock.width > 180, dock.width < screen.width * 0.995,
+              dock.height > 20, dock.height < 260, abs(dock.minY-screen.minY) < 38,
+              screen.contains(CGPoint(x:dock.midX,y:dock.midY)),
+              dock.minX >= screen.minX-8, dock.maxX <= screen.maxX+8 else { return nil }
+        // A sliding-out or stale Dock window must not pull the snow below the icons.
+        let top = max(dock.maxY, screen.minY + reserved)
+        guard top-screen.minY > 20, top-screen.minY < 260 else { return nil }
+        return CGRect(x:dock.minX,y:screen.minY,width:dock.width,height:top-screen.minY)
+    }
+
+    // When visibleFrame still reports no inset, probe only a verified Dock window.
+    // Never treat an ordinary application at the bottom of a display as the Dock.
+    static func probe(screen: CGRect, reserved: Double, dockWindows: Set<Int>,
+                      hit: (Double,Double) -> Int) -> (frame: CGRect, window: Int)? {
+        guard reserved < 260, reserved > 20 || !dockWindows.isEmpty else { return nil }
+        let bottom = screen.minY, cx = screen.midX
+        let y = bottom + (reserved > 20 ? reserved * 0.52 : 16)
+        let center = hit(cx,y)
+        guard center > 0, reserved > 20 || dockWindows.contains(center),
+              hit(screen.minX+12,y) != center, hit(screen.maxX-12,y) != center else { return nil }
+        func boundary(_ inside: Double, _ outside: Double, _ matches: (Double)->Bool) -> Double {
+            var a = inside, b = outside
+            while abs(a-b) > 1 {
+                let mid = (a+b)/2
+                if matches(mid) { a=mid } else { b=mid }
+            }
+            return a
+        }
+        var height = reserved
+        if reserved <= 20 {
+            guard hit(cx,bottom+260) != center else { return nil }
+            height = ceil(boundary(y,bottom+260) { hit(cx,$0) == center } - bottom)
+        }
+        guard height > 20, hit(cx,bottom+height+12) != center else { return nil }
+        let left = boundary(cx,screen.minX) { hit($0,y) == center }
+        let right = boundary(cx,screen.maxX) { hit($0,y) == center }
+        guard abs((left+right)/2-cx) < 8, right-left > 180 else { return nil }
+        return (CGRect(x:left,y:bottom,width:right-left,height:height),
+                dockWindows.contains(center) ? center : 0)
+    }
+}
+
 // The Dock can expand under the pointer, then shrink over several samples.
 // Keep its resting bounds until the pointer leaves and the animation settles.
 struct DockHover {

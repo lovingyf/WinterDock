@@ -1127,16 +1127,44 @@ struct Controls:View {
         }
     }
 
+    private var updateControl: some View {
+        HStack(spacing: 10) {
+            if updates.state == .checking {
+                ProgressView().controlSize(.small)
+                Text("正在检查…")
+            } else if updates.state == .failed {
+                Button(action: updates.checkManually) {
+                    Label("检查失败，点击重试", systemImage:"arrow.clockwise")
+                }
+            } else if let version = updates.available {
+                Link(destination: AppIdentity.latestRelease) {
+                    Label("下载新版本 \(version)", systemImage:"arrow.down.circle")
+                }
+                Button(action: updates.checkManually) {
+                    Image(systemName:"arrow.clockwise").frame(width:22,height:22)
+                }.help("再次检查更新").accessibilityLabel("再次检查更新")
+            } else {
+                Button(action: updates.checkManually) {
+                    if updates.state == .current {
+                        Label("已是最新版本", systemImage:"checkmark.circle")
+                    } else {
+                        Label("检查更新", systemImage:"arrow.clockwise")
+                    }
+                }.help("立即检查 GitHub 正式版")
+            }
+        }
+        .buttonStyle(.plain).foregroundStyle(pine).font(.system(size:13,weight:.medium))
+        .frame(height:24).environment(\.openURL, projectLinkAction)
+    }
+
     private var projectLinks: some View {
         HStack(spacing: 16) {
-            Link(destination: AppIdentity.latestRelease) {
-                Label("下载最新版", systemImage: "arrow.down.circle")
+            Link(destination: AppIdentity.history) {
+                Label("历史版本", systemImage: "clock.arrow.circlepath")
             }
-            .help("在浏览器中查看最新正式版。右键可查看测试构建或设置自动检查。")
+            .help("查看所有正式版。右键可查看测试构建。")
             .contextMenu {
                 Link("下载测试构建（GitHub Actions）", destination: AppIdentity.builds)
-                Divider()
-                Toggle("自动检查更新", isOn: $updates.automatic)
             }
             Rectangle().frame(width: 0.6, height: 12)
                 .foregroundStyle(pine.opacity(0.38)).accessibilityHidden(true)
@@ -1167,13 +1195,11 @@ struct Controls:View {
             Text("版本 \(info.version)  ·  作者 \(info.author)")
                 .font(.system(size:12,weight:.medium))
                 .monospacedDigit().textSelection(.enabled).padding(.top,3)
-            Group {
-                if let version = updates.available {
-                    Text("发现新版本 \(version)").foregroundStyle(pine).fontWeight(.medium)
-                } else {
-                    Text("在 Dock 边，留一小片冬天。").foregroundStyle(.secondary)
-                }
-            }.font(.system(size:12)).lineLimit(1).padding(.top,12)
+            updateControl
+            Toggle("自动检查更新", isOn:$updates.automatic)
+                .toggleStyle(.switch).controlSize(.mini).font(.system(size:12))
+                .foregroundStyle(.secondary)
+                .help("启动 30 秒后检查，成功后每 24 小时检查，失败后 1 小时重试")
             Button(action:replay) {
                 Label("重温开场秀",systemImage:"play.circle").foregroundStyle(buttonInk)
             }.panelButton().controlSize(.small).padding(.top,8)
@@ -1192,7 +1218,7 @@ struct Controls:View {
                 }.foregroundStyle(buttonInk)
             }.panelButton().controlSize(.small).padding(.top,8)
                 .accessibilityLabel(copiedVersion ? "已复制":"复制版本信息")
-            projectLinks.padding(.top, 15)
+            projectLinks.padding(.top, 10)
             Spacer(minLength:20)
         }.frame(maxWidth:.infinity,maxHeight:.infinity)
             .multilineTextAlignment(.center)
@@ -1237,7 +1263,7 @@ struct Controls:View {
         }.font(.system(size:13)).tint(pine)
             .frame(width:Self.size.width,height:Self.size.height)
             .background(Color.primary.opacity(scheme == .dark ? 0.035:0.031))
-            .onChange(of:s.tab) {_ in detail = .none;highlight=nil}
+            .onChange(of:s.tab) {_ in detail = .none;highlight=nil;updates.resetFeedback()}
     }
 }
 

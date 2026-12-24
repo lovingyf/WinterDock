@@ -200,7 +200,7 @@ import CoreGraphics
         }
         if CommandLine.arguments.contains("--town-only") {townChecks();return}
         if CommandLine.arguments.contains("--opening-only") {openingShow();return}
-        if CommandLine.arguments.contains("--panel-only") {panelSettings();christmasCountdown();releaseUpdates();return}
+        if CommandLine.arguments.contains("--panel-only") {panelSettings();christmasCountdown();releaseUpdates();dockMotion();return}
         if CommandLine.arguments.contains("--countdown-only") {christmasCountdown();return}
         if CommandLine.arguments.contains("--idle-range-only") {idleRange();livingScenes();return}
         if CommandLine.arguments.contains("--deer-only") {deerWalks();return}
