@@ -1,0 +1,37 @@
+# macOS
+.DS_Store
+._*
+
+# Swift / Xcode
+/.build/
+/build/
+/DerivedData/
+*.dSYM/
+xcuserdata/
+*.xcuserstate
+
+# Python
+/.venv/
+__pycache__/
+*.py[cod]
+
+# Local builds, installers, and scratch files
+*.app/
+*.dmg
+/outputs/*.zip
+/work/
+
+# Local credentials and signing material
+.env
+.env.*
+!.env.example
+*.p8
+*.p12
+*.pfx
+*.pem
+*.key
+*.cer
+*.mobileprovision
+*.provisionprofile
+*.keychain
+*.keychain-db
