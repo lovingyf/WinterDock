@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 mkdir -p build/modulecache
 source tools/swift-sources.sh
 swiftc -module-cache-path build/modulecache "${shared_sources[@]}" \
-    Sources/App/ChristmasCountdown.swift tools/previews/GamePilot.swift Tests/*.swift -o build/checks
+    Sources/App/ChristmasCountdown.swift Sources/App/ReleaseUpdates.swift tools/previews/GamePilot.swift Tests/*.swift -o build/checks
 if [[ "${1:-}" == "--town-only" ]]; then build/checks --town-only
 elif [[ "${1:-}" == "--opening-only" ]]; then build/checks --opening-only
 elif [[ "${1:-}" == "--panel-only" ]]; then build/checks "$@"

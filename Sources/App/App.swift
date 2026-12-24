@@ -237,6 +237,7 @@ struct Calibration {
     private let verify=CommandLine.arguments.contains("--check")
     private var checkedLinks = [URL]()
     private let prefs=UserDefaults.standard
+    private lazy var updates = ReleaseUpdates(installed: AppIdentity.current.version, defaults: verify ? nil : prefs)
     private let key="WinterDock.settings.2"
     private lazy var whistle=NSSound(data:StationWhistle.wav())
     private var timer:Timer?
@@ -380,7 +381,7 @@ struct Calibration {
         let renderer=Scene(art:Bundle.main.url(forResource:"Parade",withExtension:"png")!)
         let preview=MiniScene(renderer)
         mini=preview
-        var content=Controls(s:s,scene:renderer,preview:preview,
+        var content=Controls(s:s,updates:updates,scene:renderer,preview:preview,
             start:{[weak self] mode in self?.run(mode)},
             special:{[weak self] mode,cast,late in self?.run(mode,cast:cast,late:late)},change:{[weak self] in self?.layout(reuse:true)},
             resume:{[weak self] in self?.pop.performClose(nil)},
@@ -446,6 +447,7 @@ struct Calibration {
             updateAppearance()
             pop.show(relativeTo:button.bounds,of:button,preferredEdge:.minY)
             pop.contentViewController?.view.window?.makeKey()
+            updates.checkIfDue()
             changingFocus=false
             syncInput()
         }
@@ -759,7 +761,7 @@ struct Calibration {
         model.hero=s.hero;model.tab=s.tab;model.hour=s.hour;model.shelf=s.shelf
         model.badge=s.badge;model.second=s.second;model.residentTime=s.residentTime
         let art=ctrl.rootView.scene
-        let duplicate=NSHostingView(rootView:Controls(s:model,scene:art,preview:MiniScene(art),
+        let duplicate=NSHostingView(rootView:Controls(s:model,updates:updates,scene:art,preview:MiniScene(art),
                 start:{_ in},special:{_,_,_ in},change:{},resume:{},calibrate:{},replay:{}))
         let window=NSWindow(contentRect:host.bounds,styleMask:.borderless,backing:.buffered,defer:false)
         window.appearance=host.effectiveAppearance
@@ -996,8 +998,19 @@ struct Calibration {
             if index==5 {s.opts.theme=2;s.opts.scenery.time=2}
             guard let host=pop.contentViewController?.view,
                   let control=segments(in:host).first(where:{$0.labels.first=="日常"}) else {exit(5)}
+            if tab == 0 {
+                // A different fixture for each appearance, always ahead of the build.
+                let parts = AppIdentity.current.version.split(separator: ".")
+                let next = "\(parts[0]).\(Int(parts[1])! + (dark ? 2 : 1)).0"
+                let release = #"{"tag_name":"v\#(next)","draft":false,"prerelease":false}"#
+                updates.receive(Data(release.utf8), status: 200)
+                precondition(updates.unread && updates.available == next)
+            }
+            precondition(updates.unread)
             control.press(tab)
             guard s.tab==tab else {exit(6)}
+            precondition(updates.unread == (tab != 4) && updates.available != nil)
+            if tab == 4 { print("PASS: selecting About clears only the badge and keeps the version") }
             DispatchQueue.main.asyncAfter(deadline:.now()+0.53){ [self] in
                 guard let host=pop.contentViewController?.view, host.window?.isVisible == true else {exit(2)}
                 let style = host.effectiveAppearance.bestMatch(from:[.aqua,.darkAqua])

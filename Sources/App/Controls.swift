@@ -436,23 +436,6 @@ private struct LoginItemControl:View {
     }
 }
 
-// Snapshot the launched bundle at startup; an in-place rebuild must not make an
-// already-running process claim the newer on-disk version.
-struct AppIdentity {
-    static let current=AppIdentity(bundle:.main)
-    static let repository = URL(string: "https://github.com/lovingyf/WinterDock")!
-    static let latestRelease = repository.appendingPathComponent("releases/latest")
-    static let builds = repository.appendingPathComponent("actions/workflows/dmg.yml")
-    let version:String
-    let author:String
-    init(bundle:Bundle) {
-        let info=bundle.infoDictionary ?? [:]
-        version=info["CFBundleShortVersionString"] as? String ?? "未知"
-        author=info["WinterDockAuthor"] as? String ?? "未填写"
-    }
-    var summary:String {"冬日小镇 WinterDock \(version)\n作者：\(author)"}
-}
-
 private struct ChristmasReadout: View {
     let scene: Scene
     let countdown: ChristmasCountdown
@@ -513,6 +496,7 @@ struct Controls:View {
         scheme == .dark ? Color(red: 0.82, green: 0.21, blue: 0.27) : Color(red: 0.78, green: 0.16, blue: 0.22)
     }
     @ObservedObject var s:Story
+    @ObservedObject var updates:ReleaseUpdates
     let scene:Scene
     let preview:MiniScene
     let start:(Show?)->Void
@@ -1148,9 +1132,11 @@ struct Controls:View {
             Link(destination: AppIdentity.latestRelease) {
                 Label("下载最新版", systemImage: "arrow.down.circle")
             }
-            .help("在浏览器中查看最新正式版。右键可查看测试构建。")
+            .help("在浏览器中查看最新正式版。右键可查看测试构建或设置自动检查。")
             .contextMenu {
                 Link("下载测试构建（GitHub Actions）", destination: AppIdentity.builds)
+                Divider()
+                Toggle("自动检查更新", isOn: $updates.automatic)
             }
             Rectangle().frame(width: 0.6, height: 12)
                 .foregroundStyle(pine.opacity(0.38)).accessibilityHidden(true)
@@ -1181,8 +1167,13 @@ struct Controls:View {
             Text("版本 \(info.version)  ·  作者 \(info.author)")
                 .font(.system(size:12,weight:.medium))
                 .monospacedDigit().textSelection(.enabled).padding(.top,3)
-            Text("在 Dock 边，留一小片冬天。")
-                .font(.system(size:12)).foregroundStyle(.secondary).padding(.top,12)
+            Group {
+                if let version = updates.available {
+                    Text("发现新版本 \(version)").foregroundStyle(pine).fontWeight(.medium)
+                } else {
+                    Text("在 Dock 边，留一小片冬天。").foregroundStyle(.secondary)
+                }
+            }.font(.system(size:12)).lineLimit(1).padding(.top,12)
             Button(action:replay) {
                 Label("重温开场秀",systemImage:"play.circle").foregroundStyle(buttonInk)
             }.panelButton().controlSize(.small).padding(.top,8)
@@ -1211,7 +1202,19 @@ struct Controls:View {
         VStack(spacing:12) {
             banner
             VStack(spacing:12) {
-                Segments(title:"栏目",labels:["日常","场景","小游戏","偏好设置","关于"],selection:$s.tab,large:true)
+                Segments(title:"栏目",labels:["日常","场景","小游戏","偏好设置","关于"],
+                         selection:Binding(get:{s.tab},set:{ tab in
+                             if tab == 4 { updates.markRead() }
+                             s.tab = tab
+                         }),large:true)
+                    .overlay(alignment:.topTrailing) {
+                        if updates.unread {
+                            Circle().fill(Color(nsColor:.systemRed)).frame(width:7,height:7)
+                                .padding(.top,7).padding(.trailing,14)
+                                .allowsHitTesting(false).accessibilityHidden(true)
+                        }
+                    }
+                    .accessibilityHint(updates.unread ? "关于，有新版本可用":"")
                 Group {
                     switch s.tab {
                     case 1: if detail == .scenery {customScenery} else {landscape}
