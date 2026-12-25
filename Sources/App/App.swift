@@ -212,7 +212,9 @@ struct Calibration {
     private var s:Story {view.model}
     private let status=NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
     private let pop=NSPopover()
-    private let verify=CommandLine.arguments.contains("--check")
+    private let finalePreview=CommandLine.arguments.contains("--journal-finale-preview")
+    private lazy var verify=finalePreview || CommandLine.arguments.contains("--check")
+    private var finale:FinaleWindow?
     private var checkedLinks = [URL]()
     private let prefs=UserDefaults.standard
     private lazy var updates = ReleaseUpdates(installed: AppIdentity.current.version, defaults: verify ? nil : prefs)
@@ -367,6 +369,9 @@ struct Calibration {
             resume:{[weak self] in self?.pop.performClose(nil)},
             calibrate:{[weak self] in self?.beginCalibration()},
             replay:{[weak self] in self?.replayOpening()})
+        content.replayFinale={ [weak self] in
+            self?.beginFinale(replay:true)
+        }
         if verify {
             // Exercise both links without launching the user's browser.
             content.projectLinkAction = OpenURLAction { [weak self] url in
@@ -380,6 +385,7 @@ struct Calibration {
         pop.behavior = verify ? .applicationDefined : .transient
         pop.animates = !verify
         let ws=NSWorkspace.shared.notificationCenter
+        ws.addObserver(self,selector:#selector(foregroundChanged),name:NSWorkspace.didActivateApplicationNotification,object:nil)
         ws.addObserver(self,selector:#selector(sleep),name:NSWorkspace.screensDidSleepNotification,object:nil)
         ws.addObserver(self,selector:#selector(wake),name:NSWorkspace.screensDidWakeNotification,object:nil)
         ws.addObserver(self,selector:#selector(resetLayout),name:NSWorkspace.activeSpaceDidChangeNotification,object:nil)
@@ -393,7 +399,10 @@ struct Calibration {
             updates.viewingAbout = { [weak self] in self?.pop.isShown == true && self?.s.tab == 4 }
             updates.start()
         }
-        if verify {
+        if finalePreview {
+            beginFinale()
+            if finale==nil {NSApp.terminate(nil)}
+        } else if verify {
             DispatchQueue.main.asyncAfter(deadline:.now()+0.55) { [self] in check() }
         } else if CommandLine.arguments.contains("--settings") || CommandLine.arguments.contains("--about") {
             if CommandLine.arguments.contains("--about") {s.tab=4}
@@ -415,7 +424,36 @@ struct Calibration {
         last=ProcessInfo.processInfo.systemUptime
         layout(reuse:true)
     }
+    private func beginFinale(replay:Bool=false) {
+        guard finale==nil,!asleep,s.show == .home,let anchor,
+              let screen=NSScreen.screens.first(where:{$0.frame==anchor.display}),
+              finalePreview || s.activities.claimFinale(replay:replay) else {return}
+        pop.performClose(nil)
+        dismissDockInput()
+        s.dismissOpening()
+        s.activities.resetPointer()
+        view.dockFade=nil
+        let dock=point(anchor.frame.midX,anchor.frame.maxY)
+        let show=FinaleWindow(screen:screen,dock:dock,scene:view.scene,appearance:pop.appearance)
+        finale=show
+        show.onExit={ [weak self] in self?.endFinale() }
+        last=ProcessInfo.processInfo.systemUptime
+    }
+    @objc private func foregroundChanged() {
+        if let finale,finale.shouldYieldFocus {endFinale()}
+    }
+    private func endFinale() {
+        guard let show=finale else {return}
+        finale=nil
+        show.dismiss()
+        s.finaleLook=0
+        view.needsDisplay=true
+        last=ProcessInfo.processInfo.systemUptime
+        nextLayout=0
+        if finalePreview {NSApp.terminate(nil)}
+    }
     @objc func toggle(){
+        if finale != nil {endFinale();if finalePreview {return}}
         s.dismissOpening()
         dismissDockInput()
         s.activities.resetPointer()
@@ -443,7 +481,7 @@ struct Calibration {
         layout()
     }
     func popoverDidClose(_ notification:Notification){updates.resetFeedback();last=ProcessInfo.processInfo.systemUptime;syncInput()}
-    @objc func sleep(){dismissDockInput();s.activities.cancel();s.activities.flush();pauseForFocusLoss();asleep=true;setCadence(0);panel.orderOut(nil);syncInput()}
+    @objc func sleep(){endFinale();dismissDockInput();s.activities.cancel();s.activities.flush();pauseForFocusLoss();asleep=true;setCadence(0);panel.orderOut(nil);syncInput()}
     @objc func wake(){
         s.townWake(Date().timeIntervalSince1970)
         asleep=false
@@ -454,6 +492,7 @@ struct Calibration {
     // Rebind independently of CADisplayLink. A disconnected screen may never
     // deliver the next frame, and macOS may move the Dock after the notification.
     @objc private func screensChanged() {
+        endFinale()
         displayRetry?.cancel()
         dismissDockInput()
         view.calibration=nil
@@ -481,7 +520,7 @@ struct Calibration {
         displayRetry=retry
         DispatchQueue.main.asyncAfter(deadline:.now() + (attempt < delays.count ? delays[attempt] : 1), execute:retry)
     }
-    @objc func resetLayout(){dismissDockInput();s.activities.resetPointer();nextLayout=0;startClock()}
+    @objc func resetLayout(){endFinale();dismissDockInput();s.activities.resetPointer();nextLayout=0;startClock()}
     @objc private func dockChanged(){nextLayout=0}
     func run(_ mode:Show?,cast:ArrivalCast = .all,late:Bool?=nil){
         if mode != .home || (s.round?.endless==true && !s.celebrating) {pop.performClose(nil)}
@@ -704,6 +743,13 @@ struct Calibration {
         guard !asleep,now>last else {return}
         let dt=min(0.18,now-last)
         last=now
+        if let finale {
+            setCadence(finale.waiting ? 15:30)
+            finale.tick(dt)
+            if s.finaleLook != finale.look {s.finaleLook=finale.look;view.needsDisplay=true}
+            if finale.finished {endFinale()}
+            return
+        }
         let idle=s.paused || (!s.shown && !pop.isShown) || (s.opening == nil && s.onStage == .home && !s.live)
         let animating=dockFollow.moving || sceneOpacity.moving || view.dockFade != nil
         setCadence(idle && !animating ? 15:ProcessInfo.processInfo.isLowPowerModeEnabled ? 30:60)
@@ -734,6 +780,10 @@ struct Calibration {
         if now>=nextLayout {layout()}
         applyDockFrame(dt)
         guard let info=anchor,panel.isVisible else{return}
+        if !pop.isShown,s.opening == nil,s.activities.album.finalePending==true {
+            beginFinale()
+            if finale != nil {return}
+        }
         updateOpacity(dt)
         let cursor=dockPoint(mouse)
         // Use the pointer only to locate the probes. Proximity alone never fades the scene.
@@ -984,6 +1034,10 @@ struct Calibration {
             return [window.frame,host.bounds,mini.convert(mini.bounds,to:host),tabs.convert(tabs.bounds,to:host)]
         }
         let daily=headerFrames()
+        // --check uses an isolated model without an album save callback.
+        let prior=s.activities.album
+        s.activities.album.found=Set(Secret.allCases.map(\.id))
+        s.objectWillChange.send()
         // The entire journal row opens the same page, including the space between labels.
         clickPanel(host,point(dark ? 196:315,598))
         DispatchQueue.main.asyncAfter(deadline:.now()+0.26) { [self] in
@@ -1002,6 +1056,8 @@ struct Calibration {
                       daily==journal, daily==returned else {
                     print("FAIL: journal round trip",daily,journal,returned);exit(16)
                 }
+                s.activities.album=prior
+                s.objectWillChange.send()
                 print("PASS: journal entry, categories and return with stable window, banner and tabs")
                 done()
             }
@@ -1127,7 +1183,8 @@ struct Calibration {
                     clickPanel(host,point(249,557))
                     DispatchQueue.main.asyncAfter(deadline:.now()+0.5) { [self] in
                         let base = AppIdentity.repository
-                        guard checkedLinks == [AppIdentity.latestRelease, AppIdentity.history, base],
+                        guard let version=updates.available,
+                              checkedLinks == [AppIdentity.installer(for:version), AppIdentity.history, base],
                               base.scheme == "https", base.host == "github.com",
                               AppIdentity.history.path == base.path + "/releases",
                               AppIdentity.latestRelease.path == base.path + "/releases/latest",
@@ -1135,7 +1192,7 @@ struct Calibration {
                             print("FAIL: About link destinations", checkedLinks)
                             exit(18)
                         }
-                        print("PASS: About links to latest release, history and repository without opening browser")
+                        print("PASS: About links to the displayed version's DMG, history and repository without opening browser")
                         nextPage()
                     }
                 default:
@@ -1194,6 +1251,28 @@ struct Calibration {
             // Exercise the same action as the About button without sending
             // events to the user's desktop or touching their preferences.
             let controls = (pop.contentViewController as! NSHostingController<Controls>).rootView
+            let original=s.activities.album
+            s.activities.album.found=Set(Secret.allCases.map(\.id))
+            let completed=s.activities.album
+            controls.replayFinale()
+            guard let show=finale else {preconditionFailure("Missing journal finale")}
+            show.checkWindows()
+            show.skip()
+            show.checkWindows()
+            precondition(show.waiting)
+            show.leave()
+            show.tick(3.1)
+            precondition(show.finished && s.activities.album==completed)
+            endFinale()
+            precondition(s.finaleLook==0 && !dockPad.isVisible)
+            s.activities.album.finalePending=true
+            update(last+0.04)
+            precondition(finale != nil && s.activities.album.finalePending==nil)
+            endFinale()
+            update(last+0.04)
+            precondition(finale==nil)
+            s.activities.album=original
+            print("PASS: journal replay, transparent non-key windows, skip, hold, exit and restore")
             controls.replay()
             precondition(s.opening != nil && !panel.canBecomeKey)
             func hoverDock() {

@@ -279,6 +279,7 @@ final class Story:ObservableObject {
     var shelfChanged:((GameShelf)->Void)?
     let activities=TownActivities()
     var opening:OpeningShow?
+    var finaleLook=0.0
     var openingHint = 0.0
     var round:GameRound?
     var celebrating:Bool {round?.result != nil}
@@ -632,7 +633,7 @@ final class Story:ObservableObject {
                     advanceGuidance(sceneTime,allowed:allowed)
                 }
             }
-            if activities.episode == nil && openingHint == 0 && allowAuto && allowed && opts.frequency>0 {
+            if activities.album.finalePending != true && activities.episode == nil && openingHint == 0 && allowAuto && allowed && opts.frequency>0 {
                 wait-=dt
                 if wait<=0 {
                     if opts.offers && Bool.random() {

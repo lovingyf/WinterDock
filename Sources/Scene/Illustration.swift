@@ -243,7 +243,13 @@ extension Scene {
                     }
                     func visitor(_ f:Friend,_ other:Bool=false) {
                         let bodyAlpha=meal==f ? 1-(episode?.mix ?? 0):1
-                        dailyVisitor(f,s,other:other,bodyAlpha:bodyAlpha)
+                        if s.finaleLook>0 {
+                            let q=s.habitatFrame(f,other:other)
+                            ctx.scope {
+                                ctx.pivot(q.x,0,(q.x<mid ? -1:1)*0.17*s.finaleLook)
+                                dailyVisitor(f,s,other:other,bodyAlpha:bodyAlpha)
+                            }
+                        } else {dailyVisitor(f,s,other:other,bodyAlpha:bodyAlpha)}
                     }
                     if s.duet == .sleigh {visitor(.santa)}
                     else {

@@ -39,6 +39,8 @@ extension Checks {
         precondition(!app.unread)
         app.receive(next, status: 200)
         precondition(app.unread && app.available == "0.10.0")
+        precondition(AppIdentity.installer(for: app.available!).absoluteString ==
+            "https://github.com/lovingyf/WinterDock/releases/download/v0.10.0/WinterDock-0.10.0.dmg")
         let reopened = ReleaseUpdates(installed: "0.9.9", defaults: prefs)
         delay(app, 86400)
         precondition(reopened.unread)

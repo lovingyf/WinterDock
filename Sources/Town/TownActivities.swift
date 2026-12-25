@@ -77,6 +77,16 @@ final class TownActivities {
         if episode?.preview == false {cooldown=30}
         episode=nil
     }
+    func claimFinale(replay:Bool=false)->Bool {
+        guard replay || (episode == nil && album.finalePending == true), album.complete else {return false}
+        // A replay requested during the last few beats also satisfies a
+        // pending celebration. Ordinary replays never write the album.
+        if album.finalePending == true {
+            album.finalePending=nil
+            flush()
+        }
+        return true
+    }
     func flush() {save?(album);sinceSave=0}
     func greet(_ f:Friend,_ type:Greeting,_ side:Double=1) {
         reaction=Reaction(friend:f,type:type,side:side)
@@ -142,6 +152,7 @@ extension Story {
                 e.resolved=true
                 if !e.preview,let id=e.kind.secret {
                     e.discovered=m.album.record(id)
+                    if e.discovered && m.album.complete {m.album.finalePending=true}
                     m.flush();objectWillChange.send()
                 }
             }

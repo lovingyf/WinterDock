@@ -14,7 +14,7 @@ art=Resources/Art
 minimum="$(plutil -extract LSMinimumSystemVersion raw "$info_plist")"
 mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources" build/modulecache
 cp "$info_plist" "$bundle/Contents/Info.plist"
-cp "$art"/{Encores,Turns,VehicleTurns,DeerNest,SquirrelHome,Daily,Parade,Surprises,Places,Companions,North,Visitors,Cabins,Motion}.png "$bundle/Contents/Resources/"
+cp "$art"/{JournalBook,JournalHills,JournalCast,JournalCover,JournalTitle,Encores,Turns,VehicleTurns,DeerNest,SquirrelHome,Daily,Parade,Surprises,Places,Companions,North,Visitors,Cabins,Motion}.png "$bundle/Contents/Resources/"
 mkdir -p build/WinterDock.iconset
 for points in 16 32 128 256 512; do
     sips -z "$points" "$points" "$art/Icon.png" --out "build/WinterDock.iconset/icon_${points}x${points}.png" >/dev/null

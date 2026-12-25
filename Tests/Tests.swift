@@ -210,6 +210,7 @@ import CoreGraphics
             habitats();habitatTiming();performances();dockMotion();return
         }
         townChecks()
+        journalFinale()
         openingShow()
         panelSettings()
         christmasCountdown()

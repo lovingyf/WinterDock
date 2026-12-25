@@ -157,6 +157,9 @@ enum Pastime {
 struct WinterAlbum:Codable,Equatable {
     static let key="WinterDock.album.v1"
     var found=Set<String>()
+    var complete:Bool { Secret.allCases.allSatisfy { found.contains($0.id) } }
+    // Optional so v1 albums (including already complete ones) never trigger on load.
+    var finalePending:Bool?
     var recent=[String]()
     var hints=Set<Int>()
     var guidance:DockGuidance?

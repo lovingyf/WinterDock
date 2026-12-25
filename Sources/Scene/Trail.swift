@@ -62,6 +62,9 @@ extension Scene {
         unlitPlaces[kind]=result
         return result
     }
+    func unlitBuilding(_ kind:Building)->CGImage {
+        darkWindows(kind,places[kind.rawValue],kind.windows)
+    }
     func cottage() -> CGImage {
         let original=parts[.house]!
         guard !lamps else {return original}

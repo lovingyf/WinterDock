@@ -25,6 +25,26 @@ build/demo --opening | ffmpeg -f rawvideo -pixel_format bgra -video_size 1942x81
   -framerate 30 -i pipe:0 -c:v libx264 -crf 16 -pix_fmt yuv420p -an build/Opening.mp4
 ```
 
+### 图鉴终章预览
+
+运行 `bash build.sh` 后，在仓库根目录执行以下命令。独立进程使用临时场景，不读取或写入用户图鉴。点「回到小镇」后预览进程退出。
+
+```bash
+build/WinterDock.app/Contents/MacOS/WinterDock --journal-finale-preview
+```
+
+离屏工具使用仓库里的模拟桌面。数字参数为 30 fps 下从演出开始计算的帧号。视频在首尾各留一秒日常画面，在合影处停留两秒。若以 `--previews` 构建并运行过原生自检，视频也会使用 `work/renders/` 中的操作区快照。
+
+```bash
+bash tools/build-preview.sh journal-preview
+build/journal-preview 43 82 108 210 282 401 430 513 580
+build/journal-preview --wallpaper
+build/journal-preview | ffmpeg -f rawvideo -pixel_format rgba -video_size 1920x1080 \
+  -framerate 30 -i pipe:0 -vf scale=out_color_matrix=bt709 -c:v libx264 -crf 14 \
+  -pix_fmt yuv420p -colorspace bt709 -color_primaries bt709 -color_trc bt709 \
+  -movflags +faststart -an work/journal-finale/WinterDock-Journal-Finale.mp4
+```
+
 ## 打包与验收
 
 准备 Xcode、macOS 26 或更新的 SDK 和 Python 3。首次打包时脚本会在 `build/finder-layout-env` 安装[布局依赖](../packaging/finder-requirements.txt)，可能需要联网。
@@ -44,7 +64,9 @@ build/demo --opening | ffmpeg -f rawvideo -pixel_format bgra -video_size 1942x81
 
 ## GitHub 下载入口
 
-「关于」中的地址统一由 [AppIdentity](../Sources/App/ReleaseUpdates.swift) 定义。项目主页、最新正式版、历史版本和测试构建分别使用仓库根地址、`/releases/latest`、`/releases` 和 `/actions/workflows/dmg.yml`。右键点「历史版本」可打开测试构建。手动和自动检查通过 HEAD 请求读取最新版链接跳转后的标签，只有当前仓库的正式版地址和规范的 `vX.Y.Z` 版本号会生效。仓库迁移时同步更新应用和 README 的地址。
+「关于」中的地址统一由 [AppIdentity](../Sources/App/ReleaseUpdates.swift) 定义。手动和自动检查通过 HEAD 请求读取 `/releases/latest` 跳转后的标签，只有当前仓库的正式版地址和规范的 `vX.Y.Z` 版本号会生效。点击「下载新版本」时，默认浏览器直接访问所示版本的 `/releases/download/vX.Y.Z/WinterDock-X.Y.Z.dmg`。
+
+项目主页、历史版本和测试构建分别使用仓库根地址、`/releases` 和 `/actions/workflows/dmg.yml`。右键点「历史版本」可打开测试构建。仓库迁移时同步更新应用和 README 的地址。
 
 ## 发布步骤
 

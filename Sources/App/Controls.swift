@@ -488,10 +488,7 @@ struct Controls:View {
     static let size = CGSize(width: 394, height: 622)
     @Environment(\.colorScheme) private var scheme
     @Environment(\.timeZone) private var timeZone
-    private var pine: Color {
-        scheme == .dark ? Color(red: 0.48, green: 0.85, blue: 0.75) : Color(red: 0.06, green: 0.42, blue: 0.37)
-    }
-    private var buttonInk:Color {scheme == .dark ? Color.white:Color.black}
+    private var pine: Color {panelPine(scheme)}
     private var cranberry: Color {
         scheme == .dark ? Color(red: 0.82, green: 0.21, blue: 0.27) : Color(red: 0.78, green: 0.16, blue: 0.22)
     }
@@ -505,6 +502,7 @@ struct Controls:View {
     let resume:()->Void
     let calibrate:()->Void
     let replay:()->Void
+    var replayFinale:()->Void = {}
     var projectLinkAction = OpenURLAction { _ in .systemAction }
     enum Detail { case none, scenery, alignment, journal, storyOptions, smart }
     @State var detail:Detail = .none
@@ -687,7 +685,9 @@ struct Controls:View {
     private var journalEntry:some View {
         Button {detail = .journal} label:{
             HStack(spacing:6) {
-                Image(systemName:"book.fill")
+                if s.activities.album.complete {
+                    Image(systemName:"star.fill").foregroundStyle(.yellow).accessibilityLabel("全收集")
+                } else {Image(systemName:"book.fill")}
                 Text("冬日图鉴").fontWeight(.semibold)
                 Spacer()
                 Text("已收集 \(s.activities.album.found.count)/\(Secret.allCases.count)")
@@ -1147,7 +1147,7 @@ struct Controls:View {
                     Label("检查失败，点击重试", systemImage:"arrow.clockwise")
                 }
             } else if let version = updates.available {
-                Link(destination: AppIdentity.latestRelease) {
+                Link(destination: AppIdentity.installer(for: version)) {
                     Label("下载新版本 \(version)", systemImage:"arrow.down.circle")
                 }
                 Button(action: updates.checkManually) {
@@ -1192,6 +1192,14 @@ struct Controls:View {
         .environment(\.openURL, projectLinkAction)
     }
 
+    private func aboutLabel(_ title:String, _ symbol:String) -> some View {
+        Label {
+            Text(title).foregroundStyle(scheme == .dark ? Color.white.opacity(0.88):Color.black.opacity(0.78))
+        } icon: {
+            Image(systemName:symbol).foregroundStyle(pine)
+        }
+    }
+
     private var about:some View {
         let info=AppIdentity.current
         return VStack(spacing:10) {
@@ -1211,8 +1219,8 @@ struct Controls:View {
                 .foregroundStyle(.secondary)
                 .help("启动 30 秒后检查，成功后每 24 小时检查，失败后 1 小时重试")
             Button(action:replay) {
-                Label("重温开场秀",systemImage:"play.circle").foregroundStyle(buttonInk)
-            }.panelButton().controlSize(.small).padding(.top,8)
+                aboutLabel("重温开场秀","play.circle")
+            }.panelButton().tint(nil as Color?).controlSize(.small).padding(.top,8)
                 .disabled(!s.shown || s.paused || s.show != .home)
                 .help("回到日常并恢复显示和播放后，可重温开场秀")
             Button {
@@ -1223,10 +1231,10 @@ struct Controls:View {
             } label: {
                 // Both labels keep their natural space, so feedback cannot move the centered content.
                 ZStack {
-                    Label("复制版本信息",systemImage:"doc.on.doc").opacity(copiedVersion ? 0:1)
-                    Label("已复制",systemImage:"checkmark").opacity(copiedVersion ? 1:0)
-                }.foregroundStyle(buttonInk)
-            }.panelButton().controlSize(.small).padding(.top,8)
+                    aboutLabel("复制版本信息","doc.on.doc").opacity(copiedVersion ? 0:1)
+                    aboutLabel("已复制","checkmark").opacity(copiedVersion ? 1:0)
+                }
+            }.panelButton().tint(nil as Color?).controlSize(.small).padding(.top,8)
                 .accessibilityLabel(copiedVersion ? "已复制":"复制版本信息")
             projectLinks.padding(.top, 10)
             Spacer(minLength:20)
@@ -1265,7 +1273,7 @@ struct Controls:View {
                     case 4: about
                     default:
                         if detail == .journal {
-                            WinterJournal(story:s,scene:scene,back:{detail = .none},watch:previewStory)
+                            WinterJournal(story:s,scene:scene,back:{detail = .none},watch:previewStory,finale:replayFinale)
                         } else {daily}
                     }
                 }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
@@ -1282,6 +1290,7 @@ private struct WinterJournal:View {
     let scene:Scene
     let back:()->Void
     let watch:(Secret)->Void
+    let finale:()->Void
     @State private var group=0
     @State private var foundOnly=false
     @State private var filter:Friend?
@@ -1356,8 +1365,50 @@ private struct WinterJournal:View {
                     LazyVStack(spacing:6) {ForEach(items){id in card(id)}}.padding(.horizontal,1)
                 }.id("\(group)-\(filter?.rawValue ?? -1)-\(foundOnly)")
             }
-            Text(story.townFree && story.live ? "在日常中发现故事。预览不改变搭档或收集进度。":"请回到沿 Dock 活动的日常场景，再预览故事。")
-                .font(.caption).foregroundStyle(.secondary)
+            if story.activities.album.complete {
+                Button(action:finale) {
+                    HStack(spacing:6) {
+                        Image(systemName:"star.fill").foregroundStyle(.yellow)
+                        Text("今夜，小镇为你亮灯").fontWeight(.semibold)
+                        Spacer()
+                        Label("重温",systemImage:"play.circle.fill")
+                    }.font(.system(size:12)).foregroundStyle(.tint)
+                        .padding(.horizontal,10).frame(height:29)
+                        .background(.tint.opacity(0.09),in:RoundedRectangle(cornerRadius:9))
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain).disabled(story.show != .home)
+            } else {
+                Text(story.townFree && story.live ? "在日常中发现故事。预览不改变搭档或收集进度。":"请回到沿 Dock 活动的日常场景，再预览故事。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
+    }
+}
+
+private func panelPine(_ scheme:ColorScheme)->Color {
+    scheme == .dark ? Color(red:0.48,green:0.85,blue:0.75):Color(red:0.06,green:0.42,blue:0.37)
+}
+
+struct FinaleActions:View {
+    @Environment(\.colorScheme) private var scheme
+    let waiting:Bool
+    let primary:()->Void
+    let leave:()->Void
+    var body:some View {
+        HStack(spacing:8) {
+            Button(action:primary) {
+                Label(waiting ? "保存纪念图":"跳到合影",systemImage:waiting ? "square.and.arrow.down":"forward.end.fill")
+                    .foregroundStyle(panelPine(scheme))
+                    .padding(.horizontal,10).frame(height:29)
+                    .background(panelPine(scheme).opacity(0.12),in:RoundedRectangle(cornerRadius:9))
+                    .contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            Button(action:leave) {
+                Label("回到小镇",systemImage:"house.fill")
+                    .padding(.horizontal,8).frame(height:29).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+        }.font(.system(size:13,weight:.medium)).tint(panelPine(scheme))
+            .padding(7).background(.regularMaterial,in:RoundedRectangle(cornerRadius:14,style:.continuous))
+            .fixedSize()
     }
 }

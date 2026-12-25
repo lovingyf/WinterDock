@@ -8,6 +8,9 @@ struct AppIdentity {
     static let repository = URL(string: "https://github.com/lovingyf/WinterDock")!
     static let history = repository.appendingPathComponent("releases")
     static let latestRelease = repository.appendingPathComponent("releases/latest")
+    static func installer(for version: String) -> URL {
+        history.appendingPathComponent("download/v\(version)/WinterDock-\(version).dmg")
+    }
     static let builds = repository.appendingPathComponent("actions/workflows/dmg.yml")
     let version:String
     let author:String
