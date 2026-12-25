@@ -1,4 +1,4 @@
-# 冬日小镇 WinterDock 0.29.0
+# 冬日小镇 WinterDock 0.29.1
 
 WinterDock 是一款 macOS 菜单栏应用，在 Dock 上沿铺一条雪道。企鹅在冰面钓鱼，小熊开着列车送礼物，橘猫有时会搭个便车。
 

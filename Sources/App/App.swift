@@ -1,14 +1,7 @@
 import AppKit
 import CoreGraphics
 
-struct Anchor {
-    let frame: CGRect
-    let display: CGRect
-    let measured: Bool
-    let hasDock: Bool
-    var dockWindow=0
-    var appWindows=[CGRect]()
-
+extension DockAnchor {
     static func estimatedWidth(display: CGFloat, reserved: CGFloat) -> CGFloat {
         let fallback = min(display*0.83, max(480,display*0.63))
         guard reserved > 20,let dock=UserDefaults.standard.persistentDomain(forName:"com.apple.dock"),
@@ -45,7 +38,7 @@ struct Anchor {
         }
     }
 
-    static func find(debug:Bool=false,below:Int=0,checkOverlap:Bool=false) -> Anchor? {
+    static func find(debug:Bool=false,below:Int=0,checkOverlap:Bool=false) -> DockAnchor? {
         let screens=NSScreen.screens
         guard let primary=screens.first else {return nil}
         let visible = screens.filter { $0.visibleFrame.minY - $0.frame.minY > 12 }
@@ -72,7 +65,7 @@ struct Anchor {
                 for target in screens {
                     let reserved = target.visibleFrame.minY - target.frame.minY
                     guard let frame = DockGeometry.measured(dock, screen:target.frame, reserved:reserved) else { continue }
-                    return Anchor(frame:frame,display:target.frame,measured:true,hasDock:true,
+                    return DockAnchor(frame:frame,display:target.frame,measured:true,hasDock:true,
                                   dockWindow:number,appWindows:appWindows)
                 }
             }
@@ -85,13 +78,13 @@ struct Anchor {
                 NSWindow.windowNumber(at:point(x,y),belowWindowWithWindowNumber:below)
             }
             if let result {
-                return Anchor(frame:result.frame,display:frame,measured:true,hasDock:true,
+                return DockAnchor(frame:result.frame,display:frame,measured:true,hasDock:true,
                               dockWindow:result.window,appWindows:appWindows)
             }
         }
         let w = estimatedWidth(display:screen.frame.width,reserved:reserved)
         let fallback=CGRect(x:screen.frame.midX-w/2,y:screen.frame.minY,width:w,height:max(6,screen.visibleFrame.minY-screen.frame.minY))
-        return Anchor(frame:fallback,display:screen.frame,measured:false,hasDock:!visible.isEmpty,appWindows:appWindows)
+        return DockAnchor(frame:fallback,display:screen.frame,measured:false,hasDock:!visible.isEmpty,appWindows:appWindows)
     }
 }
 
@@ -263,13 +256,12 @@ struct Calibration {
     }
     @available(macOS 14.0,*)
     @objc private func sync(_ link:CADisplayLink) { update(link.targetTimestamp) }
-    private var anchor:Anchor?
-    private var dockHover=DockHover()
+    private var anchor:DockAnchor?
+    private var dockTracking=DockTracking()
     private var magnification=DockMagnification()
     private var sceneOpacity=OpacityFade(1)
     private var windowOverlap=false
     private var dockFollow=DockFollow()
-    private var measuredAt=0.0
     private var displayRetry:DispatchWorkItem?
     private var waitingForDock=false
     private var asleep=false,laidOut:Show?
@@ -467,10 +459,9 @@ struct Calibration {
         view.calibration=nil
         view.dockFade=nil
         magnification=DockMagnification()
-        dockHover=DockHover()
+        dockTracking=DockTracking()
         anchor=nil
         dockFollow=DockFollow()
-        measuredAt=0
         windowOverlap=false
         waitingForDock=true
         last=ProcessInfo.processInfo.systemUptime
@@ -644,8 +635,10 @@ struct Calibration {
         let now=ProcessInfo.processInfo.systemUptime
         nextLayout=now+(ProcessInfo.processInfo.isLowPowerModeEnabled ? 0.20:0.10)
         let checkOverlap=s.opts.smartOpacity.enabled && s.opts.smartOpacity.amount<1
-        guard var info=(reuse ? anchor : Anchor.find(below:panel.windowNumber,checkOverlap:checkOverlap)),
-              !waitingForDock || info.hasDock else {
+        let resolved = reuse ? anchor : DockAnchor.find(below:panel.windowNumber,checkOverlap:checkOverlap).map {
+            dockTracking.resolve($0,previous:anchor,mouse:NSEvent.mouseLocation,now:now)
+        }
+        guard let info=resolved, !waitingForDock || info.hasDock else {
             anchor=nil
             dockFollow=DockFollow()
             dismissDockInput()
@@ -653,16 +646,6 @@ struct Calibration {
             return
         }
         let reacquired = anchor?.hasDock == false && info.hasDock
-        if !reuse {
-            let previous=anchor.flatMap { $0.hasDock && info.hasDock && $0.display==info.display ? $0:nil }
-            let holding=dockHover.hold(previous:previous?.frame,sample:info.frame,mouse:NSEvent.mouseLocation,now:now)
-            // Retain a good measurement through brief gaps in window metadata.
-            if let previous,(holding && previous.measured) || (previous.measured && !info.measured &&
-                abs(previous.frame.maxY-info.frame.maxY)<8 && now-measuredAt<0.8) {
-                info=Anchor(frame:previous.frame,display:previous.display,measured:previous.measured,
-                            hasDock:previous.hasDock,dockWindow:info.dockWindow,appWindows:info.appWindows)
-            } else if info.measured {measuredAt=now}
-        }
         anchor=info
         let base=info.frame, display=info.display, opts=s.opts
         let mode=s.show
@@ -993,6 +976,37 @@ struct Calibration {
             }
         }
     }
+    private func checkJournalNavigation(_ host:NSView,dark:Bool,done:@escaping ()->Void) {
+        func headerFrames() -> [CGRect] {
+            host.layoutSubtreeIfNeeded()
+            guard let window=host.window, let mini, mini.window===window,
+                  let tabs=segments(in:host).first(where:{$0.identifier?.rawValue=="栏目"}) else {exit(16)}
+            return [window.frame,host.bounds,mini.convert(mini.bounds,to:host),tabs.convert(tabs.bounds,to:host)]
+        }
+        let daily=headerFrames()
+        // The entire journal row opens the same page, including the space between labels.
+        clickPanel(host,point(dark ? 196:315,598))
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.26) { [self] in
+            guard let group=segments(in:host).first(where:{$0.identifier?.rawValue=="图鉴分类"}) else {
+                print("FAIL: journal entry");exit(16)
+            }
+            let journal=headerFrames()
+            #if PANEL_PREVIEWS
+            renderSnapshot(host,name:"journal-\(dark ? "dark":"light")")
+            #endif
+            for tab in [1,2,0] {group.press(tab);precondition(group.selected==tab)}
+            clickPanel(host,point(38,199))
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.24) { [self] in
+                let returned=headerFrames()
+                guard segments(in:host).contains(where:{$0.identifier?.rawValue=="主角选择"}),
+                      daily==journal, daily==returned else {
+                    print("FAIL: journal round trip",daily,journal,returned);exit(16)
+                }
+                print("PASS: journal entry, categories and return with stable window, banner and tabs")
+                done()
+            }
+        }
+    }
     private func checkCustomScenery(_ host:NSView,dark:Bool) {
         let menus=checkedMenus(host,["building","accessory","terrain"])
         precondition(menus["terrain"]!.menu?.item(withTag:Terrain.local.rawValue)==nil)
@@ -1082,20 +1096,7 @@ struct Calibration {
                         DispatchQueue.main.asyncAfter(deadline:.now()+0.22) { [self] in
                             precondition(s.opts.resident==nil && s.show == .home)
                             print("PASS: partner, rotation, Santa rest/replay, pin and unpin")
-                            checkHeroLayout(host) { [self] in
-                                clickPanel(host,point(315,594))
-                                DispatchQueue.main.asyncAfter(deadline:.now()+0.26) { [self] in
-                                    guard let group=segments(in:host).first(where:{$0.identifier?.rawValue=="图鉴分类"}) else {
-                                        print("FAIL: journal entry");exit(16)
-                                    }
-                                    #if PANEL_PREVIEWS
-                                    renderSnapshot(host,name:"journal-\(dark ? "dark":"light")")
-                                    #endif
-                                    for tab in [1,2,0] {group.press(tab);precondition(group.selected==tab)}
-                                    print("PASS: daily journal and all three categories")
-                                    nextPage()
-                                }
-                            }
+                            checkHeroLayout(host) { [self] in checkJournalNavigation(host,dark:dark,done:nextPage) }
                         }
                     }
                 case 1:

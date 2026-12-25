@@ -611,7 +611,7 @@ struct Controls:View {
                 Text(friend.name).font(.system(size:12,weight:selected ? .semibold:.medium))
                     .foregroundStyle(current ? pine:Color.primary)
             }
-            .frame(maxWidth:.infinity).frame(height:63)
+            .frame(maxWidth:.infinity).frame(height:61)
             .panelCard(accent:current ? pine:nil,interactive:true)
             .overlay(alignment:.topTrailing) {
                 if selected {
@@ -684,18 +684,22 @@ struct Controls:View {
         change()
         resume()
     }
-    private var dailyNote:some View {
-        HStack(spacing:10) {
-            if let invitation=s.invitation {
-                Button {start(invitation)} label:{Label("接受邀请",systemImage:"gift.fill")}
-                    .buttonStyle(.plain).help(invitation.title)
+    private var journalEntry:some View {
+        Button {detail = .journal} label:{
+            HStack(spacing:6) {
+                Image(systemName:"book.fill")
+                Text("冬日图鉴").fontWeight(.semibold)
+                Spacer()
+                Text("已收集 \(s.activities.album.found.count)/\(Secret.allCases.count)")
+                    .font(.system(size:11)).monospacedDigit()
+                Image(systemName:"chevron.right").font(.system(size:10,weight:.semibold))
+                    .accessibilityHidden(true)
             }
-            Spacer(minLength:0)
-            Button {detail = .journal} label:{
-                Label("冬日图鉴 \(s.activities.album.found.count)/\(Secret.allCases.count)",systemImage:"book.closed")
-                    .monospacedDigit()
-            }.buttonStyle(.plain)
-        }.foregroundStyle(pine).font(.system(size:12,weight:.medium)).frame(height:24)
+            .font(.system(size:12)).foregroundStyle(pine)
+            .padding(.horizontal,10).frame(height:28)
+            .background(pine.opacity(0.09),in:RoundedRectangle(cornerRadius:9,style:.continuous))
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain)
             .help(s.today)
     }
     private var storyOptions:some View {
@@ -768,14 +772,15 @@ struct Controls:View {
     private func encore(_ mode:Show,_ index:Int)->some View {
         let over=highlight == mode
         let active=s.opts.resident?.show == mode
+        let artWidth:CGFloat=62
         return VStack(spacing:3){
             Button {start(mode)} label:{
                 VStack(spacing:0){
                     // All four illustrations share one transparent 3:1 sheet.
                     Image(decorative:scene.encores,scale:1).resizable().interpolation(.high)
-                        .frame(width:272,height:272/3)
-                        .offset(x:CGFloat(1.5-Double(index))*68 + (index < 2 ? 3.15 : 0))
-                        .frame(width:68,height:65).clipped()
+                        .frame(width:artWidth*4,height:artWidth*4/3)
+                        .offset(x:(1.5-CGFloat(index))*artWidth + (index < 2 ? 3 : 0))
+                        .frame(width:artWidth,height:59).clipped()
                         .mask(RoundedRectangle(cornerRadius:9).padding(1).blur(radius:2))
                         .allowsHitTesting(false)
                     HStack(spacing:4){
@@ -783,13 +788,13 @@ struct Controls:View {
                         Text(mode.title).font(.system(size:11.5,weight:.medium))
                             .foregroundStyle(over ? pine:Color.primary).fixedSize()
                     }.frame(height:20)
-                }.frame(maxWidth:.infinity).frame(height:89).contentShape(Rectangle())
+                }.frame(maxWidth:.infinity).contentShape(Rectangle())
             }.buttonStyle(.plain).help("播放一次"+mode.title)
                 .accessibilityLabel("播放一次"+mode.title)
                 .contextMenu {variants(mode)}
             encoreAction(mode).frame(height:24).padding(.horizontal,6)
         }
-        .padding(.bottom,6).panelCard(accent:over || active ? pine:nil)
+        .padding(.bottom,4).panelCard(accent:over || active ? pine:nil)
         .onHover {inside in
             if inside {highlight=mode} else if highlight==mode {highlight=nil}
         }
@@ -799,16 +804,20 @@ struct Controls:View {
         let encores=Show.encores
         let grid=Array(repeating:GridItem(.flexible(),spacing:7),count:4)
         return VStack(alignment:.leading,spacing:0) {
-            castHeader.padding(.bottom,7)
+            castHeader.padding(.bottom,6)
             LazyVGrid(columns:grid,spacing:7) {
                 ForEach(Friend.selectable,id:\.self) {portrait($0)}
             }
-            partners.padding(.top,5)
-            Spacer(minLength:4)
-            Divider()
-            HStack {
+            Text("搭档设置").font(.system(size:14,weight:.semibold))
+                .padding(.horizontal,2).frame(height:27).accessibilityAddTraits(.isHeader)
+            partners
+            HStack(spacing:10) {
                 Text("点播彩蛋").font(.system(size:14,weight:.semibold))
                 Spacer()
+                if let invitation=s.invitation {
+                    Button {start(invitation)} label:{Label("接受邀请",systemImage:"gift.fill")}
+                        .buttonStyle(.plain).font(.system(size:12)).foregroundStyle(pine).help(invitation.title)
+                }
                 if s.activities.episode != nil {
                     Button("结束小故事") {s.finishTown()}
                         .buttonStyle(.plain).font(.system(size:12)).foregroundStyle(pine)
@@ -816,11 +825,12 @@ struct Controls:View {
                     Button(s.round?.endless==true && !s.celebrating ? "结算":"结束"+s.show.title) {start(.home)}
                         .buttonStyle(.plain).font(.system(size:12)).foregroundStyle(pine)
                 }
-            }.padding(.horizontal,2).frame(height:30)
+            }.padding(.horizontal,2).frame(height:27)
             LazyVGrid(columns:grid) {
                 ForEach(encores.indices,id:\.self) {i in encore(encores[i],i)}
             }
-            dailyNote.padding(.top,4)
+            Spacer(minLength:8)
+            journalEntry
         }
     }
 
@@ -1259,9 +1269,9 @@ struct Controls:View {
                         } else {daily}
                     }
                 }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
-            }.padding(.horizontal,16).padding(.bottom,16)
+            }.padding(.horizontal,16).padding(.bottom,s.tab == 0 && detail == .none ? 8:16)
         }.font(.system(size:13)).tint(pine)
-            .frame(width:Self.size.width,height:Self.size.height)
+            .frame(width:Self.size.width,height:Self.size.height,alignment:.top)
             .background(Color.primary.opacity(scheme == .dark ? 0.035:0.031))
             .onChange(of:s.tab) {_ in detail = .none;highlight=nil;updates.resetFeedback()}
     }

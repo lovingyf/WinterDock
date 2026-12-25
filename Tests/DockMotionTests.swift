@@ -77,8 +77,46 @@ extension Checks {
         print("PASS: monitor handoff, stale bounds, missing insets, verified Dock probes and negative origins")
     }
 
+    private static func stackDismissal() {
+        // Downloads stack, 1920 x 1080 display. During dismissal the bottom
+        // inset can disappear for one lookup, leaving a 63%-wide fallback.
+        let display=box(0,0,1920,1080)
+        let dock=DockAnchor(frame:box(533.4375,0,853.125,80),display:display,
+                            measured:true,hasDock:true,dockWindow:21)
+        let missing=DockAnchor(frame:box(355.2,0,1209.6,6),display:display,
+                               measured:false,hasDock:false,appWindows:[box(10,60,1200,680)])
+        let estimate=DockAnchor(frame:box(574,0,772,80),display:display,measured:false,hasDock:true)
+        var tracking=DockTracking()
+        var last:DockAnchor?
+        let inside=point(1180,43),outside=point(1000,500)
+        func sample(_ anchor:DockAnchor,_ t:Double,_ mouse:CGPoint)->DockAnchor {
+            let result=tracking.resolve(anchor,previous:last,mouse:mouse,now:t)
+            last=result
+            return result
+        }
+        precondition(!sample(missing,0,outside).hasDock)
+        precondition(sample(dock,1,outside).measured)
+        for i in 1...20 { _=sample(dock,1+Double(i)/10,inside) }
+        let held=sample(missing,3.1,inside)
+        precondition(held.frame==dock.frame && held.hasDock && held.measured && held.dockWindow==21)
+        precondition(held.appWindows==missing.appWindows)
+        precondition(sample(dock,3.2,inside).frame==dock.frame)
+        // A later outage gets its own timeout, even after the hover lock expires.
+        precondition(sample(estimate,3.6,outside).frame==dock.frame)
+        precondition(sample(missing,4.3,outside).frame==dock.frame)
+        precondition(!sample(missing,4.5,inside).hasDock)
+        precondition(sample(dock,4.6,outside).frame==dock.frame)
+        let resized=DockAnchor(frame:box(505,0,910,80),display:display,measured:true,hasDock:true)
+        precondition(sample(resized,4.7,outside).frame==resized.frame)
+        _=sample(missing,4.8,outside)
+        let other=DockAnchor(frame:box(-1120,0,800,76),display:box(-1440,0,1440,900),measured:false,hasDock:true)
+        precondition(sample(other,4.9,inside).display==other.display)
+        print("PASS: Dock stack dismissal, missing inset, timeout, real resize and display switch")
+    }
+
     static func dockMotion() {
         displayHandoff()
+        stackDismissal()
         magnificationChecks()
         var hover=DockHover()
         let rest=box(300,0,1100,88),expanded=box(245,0,1210,148)

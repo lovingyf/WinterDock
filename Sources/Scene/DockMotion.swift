@@ -1,6 +1,15 @@
 import Foundation
 import CoreGraphics
 
+struct DockAnchor {
+    let frame: CGRect
+    let display: CGRect
+    let measured: Bool
+    let hasDock: Bool
+    var dockWindow=0
+    var appWindows=[CGRect]()
+}
+
 // During a monitor handoff the window server and visibleFrame can update in
 // different orders. All coordinates below are AppKit points on the new screen.
 enum DockGeometry {
@@ -56,6 +65,33 @@ struct DockHover {
         let region=previous.union(sample).insetBy(dx:-18,dy:-4)
         if mouse.y>=previous.minY && region.contains(mouse) {holdUntil=now+0.3}
         return now<holdUntil
+    }
+}
+
+struct DockTracking {
+    private var hover = DockHover()
+    private var missingSince: Double?
+
+    mutating func resolve(_ sample: DockAnchor, previous: DockAnchor?, mouse: CGPoint, now: Double) -> DockAnchor {
+        guard let previous, previous.hasDock, previous.display == sample.display else {
+            self = DockTracking()
+            return sample
+        }
+        if sample.measured {
+            missingSince = nil
+            let hovering = hover.hold(previous: previous.frame, sample: sample.frame, mouse: mouse, now: now)
+            guard hovering && previous.measured else { return sample }
+        } else {
+            // Closing a Dock stack can briefly lose both the window and the screen inset.
+            // Time the outage itself, independently of how long the pointer was over the Dock.
+            let start = missingSince ?? now
+            missingSince = start
+            guard previous.measured, now - start < 0.8 else { return sample }
+        }
+        var held = previous
+        held.appWindows = sample.appWindows
+        if sample.measured { held.dockWindow = sample.dockWindow }
+        return held
     }
 }
 
